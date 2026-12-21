@@ -1,0 +1,289 @@
+import fs from "node:fs";
+import path from "node:path";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { fileURLToPath } from "node:url";
+const here = fileURLToPath(new URL(".", import.meta.url));
+
+const names = {
+  Home: "Hoy",
+  PendingWorkOrders: "Mis OTs",
+  WorkOrderDetail: "Detalle de OT",
+  WorkOrderClosure: "Cerrar OT",
+  Notifications: "Avisos",
+  Settings: "Ajustes",
+  PendingOperations: "Env\u00edos pendientes",
+  MachineIncident: "Avisar de una incidencia",
+  InternalWorkOrder: "Crear OT interna",
+};
+const mock =
+  /^(?:@expo\/vector-icons|@react-navigation\/native|react-native-safe-area-context|react-native-signature-canvas|react-native-date-picker|expo-(?:crypto|secure-store|image-picker|file-system\/legacy|status-bar)|\.\.?\/(?:api|closureStore|incidentStore|workOrderStore|expiringDocumentsStore|closurePhotos|internalWorkOrders))$/;
+export async function connect(repo, o, base) {
+  const root = fs.realpathSync(repo);
+  const teseo =
+    !o.entry &&
+    fs.existsSync(path.join(root, "mobile/src/screens/HomeScreen.tsx")) &&
+    JSON.parse(fs.readFileSync(path.join(root, "mobile/package.json"))).name ===
+      "teseo-mobile";
+  if (o.component && !/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(o.component))
+    throw Error("Componente no valido");
+  if (
+    o.entry &&
+    !fs.realpathSync(path.resolve(root, o.entry)).startsWith(root + path.sep)
+  )
+    throw Error("La vista debe estar dentro del repositorio");
+  if (!teseo && !o.entry) throw Error("Indica --entry ruta/al/componente.tsx");
+  const views = teseo
+    ? Object.entries(names).map(([id, name]) => ({
+        name,
+        file: "mobile/src/screens/" + id + "Screen.tsx",
+        symbol: id + "Screen",
+      }))
+    : [
+        {
+          name: o.name || path.basename(o.entry),
+          file: o.entry,
+          symbol: o.component || "default",
+        },
+      ];
+  const width = Number(o.width || 390),
+    height = Number(o.height || 844);
+  if (
+    ![width, height].every((x) => Number.isInteger(x) && x >= 240 && x <= 4096)
+  )
+    throw Error("Tamano no valido");
+  const screens = views.flatMap(({ name, file }, view) =>
+    [false, true].flatMap((dark) =>
+      [1, 1.3].map((scale) => ({
+        key:
+          "view-" +
+          Buffer.from(file).toString("base64url") +
+          "-" +
+          dark +
+          "-" +
+          scale,
+        name,
+        view,
+        file,
+        part: 1,
+        width,
+        height,
+        dark,
+        scale,
+        variant: (dark ? "oscuro" : "claro") + " / letra " + scale.toFixed(1),
+      })),
+    ),
+  );
+  const round = {
+    version: 1,
+    id: "live",
+    description: "Codigo local",
+    date: new Date().toISOString(),
+    screens,
+    live: true,
+  };
+  fs.mkdirSync(base + "crops", { recursive: true });
+  const link = base + "repo.json";
+  const identity = JSON.stringify({
+    root,
+    entry: o.entry || null,
+    component: o.component || null,
+    width,
+    height,
+  });
+  if (fs.existsSync(link) && fs.readFileSync(link, "utf8") !== identity)
+    throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
+  fs.writeFileSync(link, identity);
+  if (!fs.existsSync(base + "notes.json"))
+    fs.writeFileSync(
+      base + "notes.json",
+      JSON.stringify({ version: 1, next: 1, notes: [] }),
+    );
+  if (!fs.existsSync(base + "notes.md"))
+    fs.writeFileSync(base + "notes.md", "# Codigo local\n");
+  const fonts = teseo
+    ? Object.fromEntries(
+        ["Regular", "Medium", "SemiBold", "Bold"].map((k) => [
+          "Lexend-" + k,
+          "mobile/android/app/src/main/assets/fonts/Lexend-" + k + ".ttf",
+        ]),
+      )
+    : {};
+  if (teseo)
+    fonts.Icons =
+      "mobile/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf";
+  const css = Object.entries(fonts)
+    .map(
+      ([name, file]) =>
+        "@font-face{font-family:" +
+        name +
+        ";src:url(data:font/ttf;base64," +
+        fs.readFileSync(path.join(root, file)).toString("base64") +
+        ")}",
+    )
+    .join("");
+  let bundle,
+    styles,
+    inputs = [],
+    version = 0,
+    pending;
+  async function compile() {
+    const result = await build({
+      absWorkingDir: root,
+      entryPoints: [path.join(here, "render.js")],
+      outfile: "review.js",
+      bundle: true,
+      write: false,
+      metafile: true,
+      logLevel: "silent",
+      jsx: "automatic",
+      jsxDev: true,
+      jsxImportSource: "review",
+      minifyWhitespace: true,
+      define: { "process.env.NODE_ENV": '"production"', __DEV__: "false" },
+      loader: {
+        ".png": "dataurl",
+        ".jpg": "dataurl",
+        ".svg": "dataurl",
+        ".js": "jsx",
+      },
+      plugins: [
+        {
+          name: "local-views",
+          setup(b) {
+            b.onResolve({ filter: /^review-views$/ }, () => ({
+              path: "views",
+              namespace: "local",
+            }));
+            b.onLoad({ filter: /.*/, namespace: "local" }, () => ({
+              resolveDir: root,
+              contents:
+                views
+                  .map(
+                    ({ file, symbol }, i) =>
+                      "import {" +
+                      symbol +
+                      " as V" +
+                      i +
+                      "} from " +
+                      JSON.stringify("./" + file.replaceAll("\\", "/")),
+                  )
+                  .join("\n") +
+                "\nexport const views=[" +
+                views.map((_, i) => "V" + i).join(",") +
+                "];" +
+                (teseo
+                  ? 'export {props} from "review-mocks"'
+                  : "export const props={}"),
+            }));
+            b.onResolve({ filter: /^review\/jsx-dev-runtime$/ }, () => ({
+              path: path.join(here, "runtime.js"),
+            }));
+            b.onResolve({ filter: /^react-native$/ }, () => ({
+              path: path.join(here, "native.jsx"),
+            }));
+            b.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (a) => ({
+              path: fileURLToPath(import.meta.resolve(a.path)),
+            }));
+            if (teseo) {
+              b.onResolve({ filter: /^repo\// }, (a) => ({
+                path: path.join(root, a.path.slice(5)),
+              }));
+              b.onResolve({ filter: mock }, () => ({
+                path: path.join(here, "teseo.jsx"),
+              }));
+              b.onResolve({ filter: /^review-mocks$/ }, () => ({
+                path: path.join(here, "teseo.jsx"),
+              }));
+              b.onResolve(
+                {
+                  filter:
+                    /^(@react-native-community\/netinfo|react-native-svg)$/,
+                },
+                (a) => ({ path: a.path, namespace: "native" }),
+              );
+              b.onLoad({ filter: /.*/, namespace: "native" }, (a) => ({
+                resolveDir: here,
+                contents:
+                  a.path === "react-native-svg"
+                    ? 'export {Svg as default,G,Path,Circle} from "review-mocks"'
+                    : 'export {network as default} from "review-mocks"',
+              }));
+            }
+          },
+        },
+      ],
+    });
+    bundle = result.outputFiles.find((f) => f.path.endsWith(".js")).text;
+    styles =
+      result.outputFiles.find((f) => f.path.endsWith(".css"))?.text || "";
+    inputs = Object.keys(result.metafile.inputs)
+      .filter((f) => !f.includes("node_modules") && !f.includes(":"))
+      .map((f) => path.resolve(root, f))
+      .map((f) => [f, fs.statSync(f).mtimeMs]);
+    version++;
+  }
+  await compile();
+  function html(s) {
+    return (
+      "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\"><style>body{margin:0;background:" +
+      (s.dark ? "#12152b" : "white") +
+      "}#root{display:flex;flex-direction:column;height:100vh}*{scrollbar-width:none}" +
+      css +
+      styles.replace(/<\/style/gi, "<\\/style") +
+      '</style><div id="root"></div><script>window.preview=' +
+      JSON.stringify({ view: s.view, scale: s.scale, dark: s.dark }) +
+      ";" +
+      bundle.replace(/<\/script/gi, "<\\/script") +
+      "</script>"
+    );
+  }
+  return {
+    round,
+    html,
+    async revision() {
+      if (
+        inputs.some(
+          ([f, time]) =>
+            fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs !== time,
+        )
+      ) {
+        pending ??= compile().finally(() => (pending = null));
+        await pending;
+      }
+      return version;
+    },
+    async snapshot(s, action) {
+      if (action.version !== version)
+        throw Error("Vista modificada. Recarga antes de guardar.");
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          offline: true,
+          serviceWorkers: "block",
+        });
+        await page.route("**/*", (route) => route.abort());
+        await page.setContent(html(s));
+        await page.waitForFunction(() => window.reviewTree?.length, null, {
+          timeout: 5000,
+        });
+        await page.evaluate(async (offset) => {
+          await document.fonts.ready;
+          window.scrollPreview(offset);
+        }, action.offset);
+        const elements = await page.evaluate(() => window.reviewTree);
+        if (
+          action.index != null &&
+          (JSON.stringify(elements[action.index]?.source) !==
+            JSON.stringify(action.source) ||
+            elements[action.index]?.text !== action.anchorText)
+        )
+          throw Error("El componente ha cambiado. Vuelve a seleccionarlo.");
+        return { elements, image: await page.screenshot() };
+      } finally {
+        await browser.close();
+      }
+    },
+  };
+}

@@ -22,10 +22,17 @@ export function colors(data, index) {
   return { sample: hex(index * 3), dominant };
 }
 const label = (e) =>
-  [e.role || e.class, e.text || e.description, e.resourceId || e.selector]
+  [
+    e.source
+      ? e.source.component + " (" + e.source.file + ":" + e.source.line + ")"
+      : "",
+    e.source?.component === e.role ? "" : e.role || e.class,
+    e.text || e.description,
+    e.resourceId || e.selector,
+  ]
     .filter(Boolean)
     .join(" ");
-export async function enrich(base, screen, n) {
+export async function enrich(base, screen, n, preview) {
   const { width: w, height: h, key } = screen;
   const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
   const x = clamp(n.bounds.x, w - 1),
@@ -34,7 +41,7 @@ export async function enrich(base, screen, n) {
     height = clamp(n.bounds.height, h - y) || 1;
   const px = x + clamp(n.point.x - x, width - 1),
     py = y + clamp(n.point.y - y, height - 1);
-  const image = sharp(base + "screens/" + key + ".png")
+  const image = sharp(preview?.image || base + "screens/" + key + ".png")
     .flatten({ background: "white" })
     .toColourspace("srgb");
   const area =
@@ -79,7 +86,7 @@ export async function enrich(base, screen, n) {
     .composite([{ input: Buffer.from(svg) }])
     .png()
     .toFile(base + crop);
-  const all = tree(base, key),
+  const all = preview?.elements || tree(base, key),
     element = all[n.index] || null,
     parents = [];
   for (let e = element; e && e.parent != null; e = all[e.parent])
@@ -150,6 +157,9 @@ export function markdown(round, notes) {
         title(n) + "; " + n.context,
         "",
         n.element ? label(n.element) : "Zona libre",
+        ...(n.entry
+          ? ["Vista: " + n.entry + " / desplazamiento: " + n.offset + " px"]
+          : []),
         "",
         "Punto (" +
           n.point.x +

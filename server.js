@@ -6,7 +6,7 @@ function atomic(file, text) {
   fs.writeFileSync(file + ".tmp", text);
   fs.renameSync(file + ".tmp", file);
 }
-async function update(base, r, action) {
+async function update(base, r, action, live) {
   const file = base + "notes.json",
     data = read(file),
     list = data.notes;
@@ -20,29 +20,37 @@ async function update(base, r, action) {
       !["x", "y"].every((k) => Number.isFinite(point[k]))
     )
       throw Error("Nota no valida");
+    const preview = r.live ? await live.snapshot(screen, action) : null;
     list.push(
-      await enrich(base, screen, {
-        id: data.next++,
-        date: new Date().toISOString(),
-        status: "No resuelta",
-        key,
-        index,
-        point,
-        bounds,
-        type,
-        text,
-      }),
+      await enrich(
+        base,
+        screen,
+        {
+          id: data.next++,
+          date: new Date().toISOString(),
+          status: "No resuelta",
+          key,
+          index,
+          point,
+          bounds,
+          type,
+          text,
+          ...(preview ? { offset: action.offset, entry: screen.file } : {}),
+        },
+        preview,
+      ),
     );
   } else if (action.kind === "export") {
-    for (const note of list)
-      Object.assign(
-        note,
-        await enrich(
-          base,
-          r.screens.find((s) => s.key === note.key),
+    if (!r.live)
+      for (const note of list)
+        Object.assign(
           note,
-        ),
-      );
+          await enrich(
+            base,
+            r.screens.find((s) => s.key === note.key),
+            note,
+          ),
+        );
   } else {
     if (!n) throw Error("Recarga el tablero");
     const i = list.indexOf(n);
@@ -65,7 +73,7 @@ async function update(base, r, action) {
     });
   return data;
 }
-export async function start(cmd, o, dir, rounds, config) {
+export async function start(cmd, o, dir, rounds, config, live) {
   if (cmd === "export") {
     for (const r of rounds().filter((r) => !o.round || o.round === r.id))
       await update(dir + r.id + "/", r, { kind: "export" });
@@ -110,10 +118,25 @@ export async function start(cmd, o, dir, rounds, config) {
           ),
         );
       const rs = rounds();
+      if (live) {
+        rs.unshift(live.round);
+        if (p === "/revision") return json(await live.revision());
+        if (p === "/view") {
+          const screen = live.round.screens.find(
+            (s) => s.key === url.searchParams.get("k"),
+          );
+          if (!screen) return res.writeHead(404).end();
+          res.setHeader(
+            "Content-Security-Policy",
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+          );
+          return send("text/html; charset=utf-8", live.html(screen));
+        }
+      }
       if (p === "/rounds") return json({ project: config.project, rounds: rs });
       const r = rs.find((r) => r.id === url.searchParams.get("r"));
       if (!r) return res.writeHead(404).end();
-      const base = dir + r.id + "/";
+      const base = r.live ? ".ui-review/live/" : dir + r.id + "/";
       if (p === "/notes") {
         if (req.method === "GET") return json(read(base + "notes.json"));
         if (
@@ -128,7 +151,7 @@ export async function start(cmd, o, dir, rounds, config) {
           body += chunk;
           if (body.length > 100000) throw Error("Nota demasiado larga");
         }
-        const task = queue.then(() => update(base, r, JSON.parse(body)));
+        const task = queue.then(() => update(base, r, JSON.parse(body), live));
         queue = task.catch(() => {});
         return json(await task);
       }
@@ -147,7 +170,9 @@ export async function start(cmd, o, dir, rounds, config) {
       res.writeHead(404).end();
     } catch (e) {
       console.error(e.message);
-      res.writeHead(400).end("No se pudo completar la operacion");
+      if (live && /^(Vista modificada|El componente)/.test(e.message))
+        res.writeHead(409).end(e.message);
+      else res.writeHead(400).end("No se pudo completar la operacion");
     }
   });
   server.listen(Number(o.port ?? 4177), "127.0.0.1", () => {

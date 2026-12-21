@@ -11,6 +11,8 @@ const {
   allowPositionals: true,
   options: Object.fromEntries(
     [
+      "entry",
+      "component",
       "serial",
       "adb",
       "name",
@@ -46,7 +48,7 @@ const slug = (s) =>
 async function main() {
   if (!cmd || cmd === "help")
     return console.log(
-      "ui-review capture android|web, import <carpeta>, open, export",
+      "ui-review live <repo> [--entry archivo], capture android|web, import <carpeta>, open, export",
     );
   fs.mkdirSync(dir, { recursive: true });
   const ignore = ".gitignore";
@@ -69,6 +71,19 @@ async function main() {
       .filter((id) => fs.existsSync(dir + id + "/round.json"))
       .map((id) => read(dir + id + "/round.json"))
       .sort((a, b) => b.date.localeCompare(a.date));
+  if (cmd === "live") {
+    const live = await (
+      await import("./live/index.js")
+    ).connect(source || ".", o, root + "/live/");
+    return (await import("./server.js")).start(
+      cmd,
+      o,
+      dir,
+      rounds,
+      read(config),
+      live,
+    );
+  }
   if (cmd === "open" || cmd === "export")
     return (await import("./server.js")).start(
       cmd,

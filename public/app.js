@@ -54,16 +54,113 @@ async function request(path, data) {
         }
       : {},
   );
-  if (!res.ok) throw Error("Error al guardar o leer. Revisa el servidor.");
+  if (!res.ok)
+    throw Error(
+      res.status === 409
+        ? await res.text()
+        : "Error al guardar o leer. Revisa el servidor.",
+    );
   return path.startsWith("/md") ? res.text() : res.json();
 }
 const { project, rounds } = await request("/rounds");
+let frame,
+  version = 0,
+  offset = 0,
+  restoreOffset = 0;
+function locationOf(source) {
+  return source
+    ? source.component + " / " + source.file + ":" + source.line
+    : "";
+}
+function scrollLive(value) {
+  frame?.contentWindow?.postMessage({ offset: value }, "*");
+}
+window.addEventListener("message", (e) => {
+  if (!frame || e.source !== frame.contentWindow) return;
+  if (e.data.error) {
+    $("info").textContent = e.data.error;
+    return;
+  }
+  if (!Array.isArray(e.data.nodes)) return;
+  boxes = e.data.nodes;
+  offset = e.data.offset;
+  if (restoreOffset && boxes.length) {
+    const target = restoreOffset;
+    restoreOffset = 0;
+    scrollLive(target);
+  }
+  for (const pin of canvas.querySelectorAll(".pin")) {
+    const n = notes.find((n) => n.id === Number(pin.textContent));
+    if (!n) continue;
+    let point = n.point;
+    if (n.element) {
+      const matches = boxes.filter(
+        (b) =>
+          b.source.file === n.element.source.file &&
+          b.source.component === n.element.source.component &&
+          b.text === n.element.text,
+      );
+      const anchor =
+        matches.length === 1
+          ? matches[0]
+          : matches.find((b) => b.source.line === n.element.source.line);
+      if (anchor) {
+        const { x, y, width, height } = anchor.bounds;
+        point = {
+          x: x + (width * (n.point.x - n.bounds.x)) / n.bounds.width,
+          y: y + (height * (n.point.y - n.bounds.y)) / n.bounds.height,
+        };
+        position(pin, point);
+      }
+      pin.hidden = !anchor || point.y < 0 || point.y > screen.height;
+    } else pin.hidden = Math.abs(Number(pin.dataset.offset) - offset) > 1;
+  }
+  if (hover && !drag && !dialog.open) hover(false);
+  if (boxes.length && !hover) hint();
+});
+function mount(fig, z) {
+  frame = node("iframe");
+  frame.title = screen.name;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.width = screen.width;
+  frame.height = screen.height;
+  frame.style.transform = "scale(" + z + ")";
+  frame.src = "/view?k=" + screen.key + "&v=" + version;
+  restoreOffset = offset;
+  fig.append(frame);
+  fig.onwheel = (e) => {
+    if (e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    scrollLive(offset + e.deltaY / z);
+  };
+}
+async function refresh() {
+  try {
+    if (round?.live && !dialog.open && !drag && frame) {
+      const v = await request("/revision");
+      if (v !== version && round.live && !dialog.open) {
+        version = v;
+        last = null;
+        boxes = [];
+        draw();
+        toast("Vista actualizada");
+      }
+    }
+  } catch {
+    $("info").textContent =
+      "No se pudo actualizar la vista. Revisa la consola del servidor.";
+  } finally {
+    setTimeout(refresh, 1000);
+  }
+}
 $("project").textContent = project;
 $("round").replaceChildren(
   ...rounds.map(
     (r) =>
       new Option(
-        r.description + " / " + new Date(r.date).toLocaleString("es"),
+        r.live
+          ? "C\u00f3digo local / datos simulados"
+          : r.description + " / " + new Date(r.date).toLocaleString("es"),
         r.id,
       ),
   ),
@@ -93,13 +190,24 @@ function filter() {
     .filter(
       (s) => !$("filter").selectedIndex || s.variant === $("filter").value,
     )
-    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    .sort((a, b) =>
+      round.live ? a.view - b.view : a.name.localeCompare(b.name, "es"),
+    );
   $("total").textContent = new Set(rows.map((s) => s.name)).size;
   show(rows[0]);
 }
 async function show(s) {
   const ticket = ++sequence;
   screen = s;
+  offset = 0;
+  frame = null;
+  $("info").textContent = "Cargando...";
+  $("empty").querySelector("h3").textContent = round.live
+    ? "Sin notas en esta vista"
+    : "Sin notas en esta captura";
+  compare.hidden = !!round.live;
+  $("live").hidden = !round.live;
+  $("empty").hidden = true;
   $("name").textContent = s.name;
   $("size").textContent = s.width + " \u00d7 " + s.height + " px";
   boxes = null;
@@ -129,16 +237,19 @@ async function show(s) {
   compare.disabled = !prior;
   compare.selectedIndex = prior ? 1 : 0;
   const [tree, data, old] = await Promise.all([
-    request("/tree?r=" + round.id + "&k=" + s.key),
+    round.live
+      ? request("/revision")
+      : request("/tree?r=" + round.id + "&k=" + s.key),
     request("/notes?r=" + round.id),
     prior ? request("/notes?r=" + prev.id) : null,
   ]);
   if (ticket !== sequence) return;
-  boxes = tree;
+  if (round.live) version = tree;
+  boxes = round.live ? [] : tree;
   notes = data.notes;
   older = old?.notes || [];
-  mode.options[0].disabled = !boxes.length;
-  mode.selectedIndex = boxes.length ? 0 : 1;
+  mode.options[0].disabled = !round.live && !boxes.length;
+  mode.selectedIndex = round.live || boxes.length ? 0 : 1;
   draw();
   viewer.scrollTo(0, 0);
 }
@@ -157,6 +268,7 @@ function position(el, b) {
 }
 function hint() {
   $("info").textContent =
+    (round.live ? screen.file + "  |  " : "") +
     (compare.selectedIndex ? "Antes (naranja) / Ahora (azul)  |  " : "") +
     (boxes.length ? "Alt: contenedor  |  " : "") +
     "N: nueva nota  |  Flechas: pantalla";
@@ -186,7 +298,11 @@ function draw() {
     fig.style.height = screen.height * z + "px";
     const img = (src, cls = "") =>
       Object.assign(node("img", "", cls), { src, alt: screen.name });
-    fig.append(img(old ? url(prev, prior) : url(round, screen)));
+    if (round.live) {
+      boxes = [];
+      $("info").textContent = "Preparando vista local...";
+      mount(fig, z);
+    } else fig.append(img(old ? url(prev, prior) : url(round, screen)));
     if (!old) {
       if (overlay) {
         const layer = img(url(prev, prior), "overlay");
@@ -207,6 +323,7 @@ function draw() {
           "pin" + (before ? " old" : ""),
         );
         pin.title = n.text;
+        pin.dataset.offset = n.offset || 0;
         position(pin, {
           x: n.relative.point.x * screen.width,
           y: n.relative.point.y * screen.height,
@@ -240,6 +357,11 @@ function draw() {
           ),
           status,
         );
+        if (n.element?.source)
+          item.insertBefore(
+            node("small", locationOf(n.element.source), "location"),
+            status,
+          );
         const swatch = node("i");
         swatch.style.backgroundColor = n.sample;
         item.querySelector("small").prepend(swatch);
@@ -277,6 +399,7 @@ function focusNote(item, pin, r, n) {
     .querySelectorAll("article")
     .forEach((el) => el.classList.toggle("active", el === item));
   item.scrollIntoView({ block: "nearest" });
+  if (r.live && pin.hidden) scrollLive(n.offset);
   pin.scrollIntoView({ block: "center", inline: "center" });
 }
 function bind(fig) {
@@ -317,7 +440,7 @@ function bind(fig) {
     }
     const el = boxes[index];
     $("info").textContent = [
-      el?.role || el?.class,
+      locationOf(el?.source) || el?.role || el?.class,
       (el?.text || el?.description)?.slice(0, 55),
       Math.round(bounds.width) + " x " + Math.round(bounds.height),
     ]
@@ -326,7 +449,14 @@ function bind(fig) {
       .slice(0, 135);
     position(box, bounds);
     box.hidden = false;
-    return (last = { key: screen.key, index, bounds, point });
+    return (last = {
+      key: screen.key,
+      index,
+      bounds,
+      point,
+      source: el?.source,
+      anchorText: el?.text,
+    });
   }
   fig.onpointermove = (e) => {
     hover = (altKey) => hit({ clientX: e.clientX, clientY: e.clientY, altKey });
@@ -338,7 +468,8 @@ function bind(fig) {
     hint();
   };
   fig.onpointerdown = (e) => {
-    if (e.button || e.target.closest("button")) return;
+    if (e.button || e.target.closest("button") || (round.live && !boxes.length))
+      return;
     fig.setPointerCapture(e.pointerId);
     drag = hit(e).point;
   };
@@ -350,6 +481,11 @@ function bind(fig) {
   fig.onpointercancel = () => (drag = null);
 }
 function edit(r, n) {
+  if (r.live && !n.id) {
+    if (!boxes.length) return;
+    n = { ...n, version, offset };
+  }
+  $("source").textContent = locationOf(n.element?.source || n.source);
   draft = { r, n };
   $("heading").textContent = n.id ? "Editar nota " + n.id : "Nueva nota";
   $("type").value = n.type || types[nextType];
@@ -376,6 +512,8 @@ document.querySelector("form").onsubmit = async (e) => {
       text: $("text").value.trim(),
     });
     dialog.close();
+  } catch (error) {
+    $("source").textContent = error.message;
   } finally {
     e.submitter.disabled = false;
   }
@@ -469,6 +607,7 @@ window.onkeydown = (e) => {
 };
 if (rounds.length) {
   choose();
+  if (rounds.some((r) => r.live)) refresh();
   new ResizeObserver(() => {
     if (!zoom) draw();
   }).observe(viewer);

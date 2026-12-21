@@ -500,3 +500,29 @@ form .bar {
     max-width: 45vw;
   }
 }
+#live {
+  color: #08745e;
+  background: #e0f5f1;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+figure iframe {
+  border: 0;
+  display: block;
+  transform-origin: top left;
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+#source:not(:empty),
+.location {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  margin: 6px 0 12px;
+}
+#viewer:has(iframe) figure {
+  overflow: hidden;
+}

@@ -125,7 +125,19 @@ window.addEventListener("message", (e) => {
   if (!Array.isArray(e.data.nodes)) return;
   boxes = e.data.nodes;
   offset = e.data.offset;
-  if (round.web && e.data.href) href[screen.key] = e.data.href;
+  if (picked && Number.isInteger(e.data.picked)) {
+    if (e.data.picked < 0) pick(null);
+    else picked.index = e.data.picked;
+  }
+  if (round.web && e.data.href) {
+    const path = new URL(e.data.href).pathname;
+    const route = rows.find((s) => s.name === path);
+    if (route && route !== screen) {
+      href[route.key] = e.data.href;
+      return show(route);
+    }
+    href[screen.key] = e.data.href;
+  }
   if (restoreOffset && boxes.length) {
     const target = restoreOffset;
     restoreOffset = 0;
@@ -798,7 +810,7 @@ function pick(index) {
     aim(picked.element);
     send({ inspect: index });
     tab("style");
-  }
+  } else send({ release: true });
   outline();
 }
 function inspected(data) {

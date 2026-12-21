@@ -136,6 +136,8 @@ export async function connect(repo, o, base) {
   const script = await bridgeScript();
   const tag = '<script src="/__ui-review/bridge.js"></script>';
   const local = (host) => /^(?:127\.0\.0\.1|localhost):\d+$/.test(host || "");
+  const own = (value) =>
+    value === origin || value === origin.replace("127.0.0.1", "localhost");
   const proxy = http.createServer((req, res) => {
     if (!local(req.headers.host)) return res.writeHead(403).end();
     if (req.url === "/__ui-review/bridge.js") {
@@ -152,12 +154,10 @@ export async function connect(repo, o, base) {
       host: target.host,
       "accept-encoding": "identity",
     };
-    if (headers.origin) headers.origin = target.origin;
-    if (headers.referer)
-      headers.referer = headers.referer.replace(
-        /^https?:\/\/[^/]+/,
-        target.origin,
-      );
+    if (own(headers.origin)) headers.origin = target.origin;
+    const from = headers.referer?.match(/^https?:\/\/[^/]+/)?.[0];
+    if (own(from))
+      headers.referer = target.origin + headers.referer.slice(from.length);
     const up = http.request(
       {
         hostname: target.hostname,
@@ -179,8 +179,8 @@ export async function connect(repo, o, base) {
         const chunks = [];
         for await (const c of r) chunks.push(c);
         const html = Buffer.concat(chunks).toString("utf8");
-        const out = /<head[^>]*>/i.test(html)
-          ? html.replace(/<head[^>]*>/i, (m) => m + tag)
+        const out = /<head(?:\s[^>]*)?>/i.test(html)
+          ? html.replace(/<head(?:\s[^>]*)?>/i, (m) => m + tag)
           : tag + html;
         delete h["content-length"];
         delete h["transfer-encoding"];
@@ -203,7 +203,7 @@ export async function connect(repo, o, base) {
         const key = req.rawHeaders[i];
         let value = req.rawHeaders[i + 1];
         if (/^host$/i.test(key)) value = target.host;
-        if (/^origin$/i.test(key)) value = target.origin;
+        if (/^origin$/i.test(key) && own(value)) value = target.origin;
         lines.push(key + ": " + value);
       }
       up.write(lines.join("\r\n") + "\r\n\r\n");

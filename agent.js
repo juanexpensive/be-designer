@@ -21,18 +21,17 @@ const commands = {
     "acceptEdits",
     "--tools",
     "Read,Edit,Write,Glob,Grep,TodoWrite",
-    "--add-dir",
-    JSON.stringify(folder),
+    ...(/[%"!^]/.test(folder) ? [] : ["--add-dir", JSON.stringify(folder)]),
     ...(session ? ["--resume", session] : []),
   ],
   codex: (session) => [
     process.env.UI_REVIEW_CODEX || "codex",
     "exec",
-    ...(session ? ["resume", session] : []),
     "--json",
     "--skip-git-repo-check",
     "-s",
     "workspace-write",
+    ...(session ? ["resume", session] : []),
     "-",
   ],
 };
@@ -43,7 +42,12 @@ function git(top, args) {
       cwd: top,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      timeout: 120000,
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GCM_INTERACTIVE: "never",
+      },
     });
   } catch (error) {
     throw Error(
@@ -69,7 +73,10 @@ function dirty(top) {
     files.push(parts[i].slice(3));
     if (/^[RC]/.test(parts[i])) i++;
   }
-  return files;
+  return files.filter(
+    (f) =>
+      !fs.statSync(path.join(top, f), { throwIfNoEntry: false })?.isDirectory(),
+  );
 }
 
 const content = (top, file) =>
@@ -107,7 +114,11 @@ function claudeEvent(e, push, run, root) {
               })),
             ),
           );
-        else push("tool", (c.name + " " + short(root, c.input)).trim());
+        else {
+          const file = c.input?.file_path || c.input?.notebook_path;
+          if (file) run.touched.add(path.resolve(root, file).toLowerCase());
+          push("tool", (c.name + " " + short(root, c.input)).trim());
+        }
     }
   if (e.type === "result")
     if (e.is_error) push("error", String(e.result || e.subtype));
@@ -131,9 +142,13 @@ function codexEvent(e, push, run, root) {
   if (e.type !== "item.completed") return;
   if (item.type === "agent_message" && item.text?.trim())
     push("text", item.text.trim());
-  if (item.type === "command_execution")
+  if (item.type === "command_execution") {
+    run.touched = null;
     push("tool", "Comando " + item.command);
-  if (item.type === "file_change")
+  }
+  if (item.type === "file_change") {
+    for (const c of item.changes || [])
+      run.touched?.add(path.resolve(root, c.path).toLowerCase());
     push(
       "tool",
       "Editar " +
@@ -141,6 +156,7 @@ function codexEvent(e, push, run, root) {
           .map((c) => short(root, { path: c.path }))
           .join(", "),
     );
+  }
   if (item.type === "error") push("error", item.message);
 }
 
@@ -198,7 +214,7 @@ export function agent(root, folder) {
       state.agent = name;
       const before = new Map();
       if (top) for (const f of dirty(top)) before.set(f, content(top, f));
-      const run = { session: state.session, ok: false };
+      const run = { session: state.session, ok: false, touched: new Set() };
       const [command, ...args] = commands[name](
         /^[\w-]+$/.test(state.session || "") ? state.session : null,
         folder,
@@ -225,6 +241,15 @@ export function agent(root, folder) {
         } catch {}
       });
       child.on("close", (code) => {
+        try {
+          finish(code);
+        } catch (error) {
+          push("error", error.message);
+        }
+        push(run.ok ? "done" : "stopped", run.ok ? "Terminado" : "Detenido");
+        state.running = false;
+      });
+      function finish(code) {
         child = null;
         state.session = run.session || state.session;
         if (!run.ok && !state.events.at(-1)?.kind.startsWith("error"))
@@ -236,8 +261,11 @@ export function agent(root, folder) {
         if (top) {
           const changed = [
             ...new Set([...dirty(top), ...before.keys()]),
-          ].filter((f) =>
-            before.has(f) ? !same(before.get(f), content(top, f)) : true,
+          ].filter(
+            (f) =>
+              (before.has(f) ? !same(before.get(f), content(top, f)) : true) &&
+              (!run.touched ||
+                run.touched.has(path.resolve(top, f).toLowerCase())),
           );
           if (changed.length) {
             state.undo = {
@@ -250,9 +278,7 @@ export function agent(root, folder) {
             push("files", changed.join("\n"));
           }
         }
-        push(run.ok ? "done" : "stopped", run.ok ? "Terminado" : "Detenido");
-        state.running = false;
-      });
+      }
     },
     status() {
       if (!top) return null;

@@ -17,6 +17,7 @@ process.stdin.on("data", (d) => (input += d)).on("end", () => {
   out({ type: "assistant", message: { content: [{ type: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Cambiar el texto", status: "completed" }] } }] } });
   out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: process.cwd() + "/Card.tsx" } }] } });
   fs.writeFileSync("Card.tsx", fs.readFileSync("Card.tsx", "utf8").replace("Primera vista", "Cambio del agente"));
+  fs.writeFileSync("usuario.txt", "edicion del usuario durante la ejecucion");
   out({ type: "assistant", message: { content: [{ type: "text", text: "He cambiado Card.tsx" }] } });
   out({ type: "result", subtype: "success", is_error: false });
 });
@@ -76,6 +77,9 @@ test(
     fs.writeFileSync(cwd + "/.gitignore", ".ui-review/\nagent.log\nfake.cjs\n");
     git("add", "-A");
     git("commit", "-qm", "inicio");
+    fs.mkdirSync(cwd + "/inner");
+    execFileSync("git", ["init", "-q"], { cwd: cwd + "/inner" });
+    fs.writeFileSync(cwd + "/inner/a.txt", "x");
     const origin = await server(t, ["live", cwd, "--entry", "Card.tsx"], cwd, {
       UI_REVIEW_CLAUDE: '"' + process.execPath + '" "' + cwd + '/fake.cjs"',
     });
@@ -124,7 +128,7 @@ test(
       fs.readFileSync(card, "utf8").replaceAll("\r\n", "\n"),
       original,
     );
-    assert.equal(git("status", "--porcelain"), "");
+    assert.equal(git("status", "--porcelain"), "?? inner/\n?? usuario.txt");
     await text.waitFor();
 
     await p.selectOption("#mode", "Elemento");
@@ -140,6 +144,7 @@ test(
     assert.match(log(), /#1 \[No me gusta\][\s\S]*Cambiar el titulo/);
     assert.match(log(), /Recorte: .*crops\/note-01\.png/);
 
+    fs.rmSync(cwd + "/inner", { recursive: true, force: true });
     await p.click("#commit");
     await p.waitForSelector("#git[open]");
     assert.match(await p.innerText("#changes"), /Card\.tsx/);
@@ -224,8 +229,10 @@ test(
     assert.ok(fs.existsSync(cwd + "/.ui-review/live/crops/note-01.png"));
 
     await p.selectOption("#mode", "Estilo");
-    await p.mouse.click(r.x + 5, r.y + 5);
-    await p.waitForSelector("#f-backgroundColor");
+    await until(async () => {
+      await p.mouse.click(r.x + 5, r.y + 5);
+      return p.locator("#f-backgroundColor").isVisible();
+    });
     await p.fill("#f-backgroundColor", "rgb(200, 0, 0)");
     await p.press("#f-backgroundColor", "Enter");
     await until(

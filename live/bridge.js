@@ -16,6 +16,7 @@ const kebab = (p) => p.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 export function bridge({ root, info, origin = "*", limit = 4000 }) {
   let scroller,
     elements = [],
+    chosen = null,
     timer;
   const edits = new Map();
   function leaf(el) {
@@ -55,13 +56,15 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
       if (nodes.length >= limit) break;
       const rect = el.getBoundingClientRect();
       if (
-        !rect.width ||
-        !rect.height ||
-        !el.checkVisibility({
-          opacityProperty: true,
-          visibilityProperty: true,
-        }) ||
-        (el instanceof SVGElement && el.tagName !== "svg")
+        el !== chosen &&
+        !edits.has(el) &&
+        (!rect.width ||
+          !rect.height ||
+          !el.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          }) ||
+          (el instanceof SVGElement && el.tagName !== "svg"))
       )
         continue;
       const found = info(el);
@@ -98,7 +101,12 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
     window.reviewTree = nodes;
     window.reviewOffset = scroller.scrollTop;
     parent.postMessage(
-      { nodes, offset: scroller.scrollTop, href: location.href },
+      {
+        nodes,
+        offset: scroller.scrollTop,
+        href: location.href,
+        picked: chosen ? elements.indexOf(chosen) : null,
+      },
       origin,
     );
   }
@@ -112,6 +120,7 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
   function inspect(index) {
     const el = elements[index];
     if (!el) return;
+    chosen = el;
     const computed = getComputedStyle(el);
     const edit = edits.get(el);
     parent.postMessage(
@@ -137,9 +146,9 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
       origin,
     );
   }
-  function apply({ index, property, value }) {
-    const el = elements[index];
-    if (!el) return;
+  function apply({ property, value }) {
+    const el = chosen;
+    if (!el?.isConnected) return;
     const edit = edits.get(el) || { style: {} };
     edits.set(el, edit);
     if (property === "text") {
@@ -183,6 +192,7 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
     if (Number.isInteger(d.inspect)) inspect(d.inspect);
     if (d.edit) apply(d.edit);
     if (d.reset) reset();
+    if (d.release) chosen = null;
   });
   window.scrollPreview = (y) => {
     scroller.scrollTop = y;

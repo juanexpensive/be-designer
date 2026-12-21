@@ -1,0 +1,169 @@
+import http from "node:http";
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+import { read, tree, enrich, markdown } from "./notes.js";
+function atomic(file, text) {
+  fs.writeFileSync(file + ".tmp", text);
+  fs.renameSync(file + ".tmp", file);
+}
+async function update(base, r, action) {
+  const file = base + "notes.json",
+    data = read(file),
+    list = data.notes;
+  const n = list.find((n) => n.id === action.id);
+  if (action.kind === "add") {
+    const { key, index, point, bounds, type, text } = action;
+    const screen = r.screens.find((s) => s.key === key);
+    if (
+      !screen ||
+      !text.trim() ||
+      !["x", "y"].every((k) => Number.isFinite(point[k]))
+    )
+      throw Error("Nota no valida");
+    list.push(
+      await enrich(base, screen, {
+        id: data.next++,
+        date: new Date().toISOString(),
+        status: "No resuelta",
+        key,
+        index,
+        point,
+        bounds,
+        type,
+        text,
+      }),
+    );
+  } else if (action.kind === "export") {
+    for (const note of list)
+      Object.assign(
+        note,
+        await enrich(
+          base,
+          r.screens.find((s) => s.key === note.key),
+          note,
+        ),
+      );
+  } else {
+    if (!n) throw Error("Recarga el tablero");
+    const i = list.indexOf(n);
+    if (action.kind === "delete") list.splice(i, 1);
+    if (action.kind === "edit")
+      for (const k of ["type", "status", "text"])
+        if (typeof action[k] === "string") n[k] = action[k];
+    if (action.kind === "move") {
+      const j = list.findIndex(
+        (note) => note.id === action.target && note.key === n.key,
+      );
+      if (j >= 0) [list[i], list[j]] = [list[j], list[i]];
+    }
+  }
+  atomic(file, JSON.stringify(data, null, 2));
+  atomic(base + "notes.md", markdown(r, list));
+  if (action.kind === "delete")
+    fs.rmSync(base + "crops/note-" + String(n.id).padStart(2, "0") + ".png", {
+      force: true,
+    });
+  return data;
+}
+export async function start(cmd, o, dir, rounds, config) {
+  if (cmd === "export") {
+    for (const r of rounds().filter((r) => !o.round || o.round === r.id))
+      await update(dir + r.id + "/", r, { kind: "export" });
+    return;
+  }
+  let origin,
+    queue = Promise.resolve();
+  const server = http.createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    );
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    const send = (type, value) => {
+      res.setHeader("Content-Type", type);
+      res.end(value);
+    };
+    const json = (v) => send("application/json", JSON.stringify(v));
+    try {
+      if (
+        "http://" + req.headers.host !== origin ||
+        (req.headers.origin && req.headers.origin !== origin) ||
+        req.headers["sec-fetch-site"] === "cross-site"
+      )
+        return res.writeHead(403).end();
+      const url = new URL(req.url, origin),
+        p = url.pathname;
+      const assets = {
+        "/": "text/html",
+        "/app.js": "text/javascript",
+        "/style.css": "text/css",
+      };
+      if (Object.hasOwn(assets, p))
+        return send(
+          assets[p],
+          fs.readFileSync(
+            new URL(
+              "./public" + (p === "/" ? "/index.html" : p),
+              import.meta.url,
+            ),
+          ),
+        );
+      const rs = rounds();
+      if (p === "/rounds") return json({ project: config.project, rounds: rs });
+      const r = rs.find((r) => r.id === url.searchParams.get("r"));
+      if (!r) return res.writeHead(404).end();
+      const base = dir + r.id + "/";
+      if (p === "/notes") {
+        if (req.method === "GET") return json(read(base + "notes.json"));
+        if (
+          req.method !== "POST" ||
+          req.headers.origin !== origin ||
+          req.headers["content-type"] !== "application/json"
+        )
+          return res.writeHead(403).end();
+        let body = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 100000) throw Error("Nota demasiado larga");
+        }
+        const task = queue.then(() => update(base, r, JSON.parse(body)));
+        queue = task.catch(() => {});
+        return json(await task);
+      }
+      if (p === "/md")
+        return send(
+          "text/plain; charset=utf-8",
+          fs.readFileSync(base + "notes.md"),
+        );
+      const s = r.screens.find((s) => s.key === url.searchParams.get("k"));
+      if (s && p === "/tree") return json(tree(base, s.key));
+      if (s && p === "/image")
+        return send(
+          "image/png",
+          fs.readFileSync(base + "screens/" + s.key + ".png"),
+        );
+      res.writeHead(404).end();
+    } catch (e) {
+      console.error(e.message);
+      res.writeHead(400).end("No se pudo completar la operacion");
+    }
+  });
+  server.listen(Number(o.port ?? 4177), "127.0.0.1", () => {
+    origin = "http://127.0.0.1:" + server.address().port;
+    console.log(origin);
+    if (!o["no-open"]) {
+      const win = process.platform === "win32";
+      spawn(
+        win
+          ? "rundll32.exe"
+          : process.platform === "darwin"
+            ? "open"
+            : "xdg-open",
+        win ? ["url.dll,FileProtocolHandler", origin] : [origin],
+        { windowsHide: true, stdio: "ignore" },
+      ).on("error", () => console.error("Abre " + origin));
+    }
+  });
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>UI Review</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="module" src="/app.js"></script>
+  <header>
+    <strong><b>&#9673;</b> UI Review</strong><span id="project"></span
+    ><select id="round" aria-label="Ronda"></select
+    ><span class="space"></span
+    ><button id="theme" title="Cambiar tema">&#9680;</button
+    ><button id="copy">Copiar como prompt</button
+    ><button id="done" class="primary">Listo</button>
+  </header>
+  <main>
+    <aside>
+      <h2>Pantallas</h2>
+      <select id="filter" aria-label="Variante"></select>
+      <nav></nav>
+    </aside>
+    <section>
+      <div class="bar">
+        <select id="mode" aria-label="Herramienta">
+          <option>Elemento</option>
+          <option>Punto</option>
+          <option>Rect&aacute;ngulo</option></select
+        ><select id="compare" aria-label="Comparar">
+          <option>Actual</option>
+          <option>Antes y despu&eacute;s</option>
+          <option>Superponer</option></select
+        ><input
+          id="opacity"
+          aria-label="Opacidad"
+          type="range"
+          value="50"
+          hidden
+        /><span class="space"></span
+        ><button id="minus" aria-label="Alejar">-</button
+        ><button id="zoom">Ajustar</button
+        ><button id="plus" aria-label="Acercar">+</button>
+      </div>
+      <div id="viewer"><div id="canvas"></div></div>
+      <footer id="info"></footer>
+    </section>
+    <aside>
+      <h2>Notas <span id="count"></span></h2>
+      <div id="notes"></div>
+    </aside>
+  </main>
+  <dialog>
+    <form>
+      <h2 id="heading"></h2>
+      <select id="type" aria-label="Tipo"></select
+      ><textarea
+        id="text"
+        required
+        placeholder="Escribe tu nota..."
+        rows="5"
+      ></textarea>
+      <div class="bar">
+        <button type="button" id="cancel">Cancelar</button
+        ><button class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</html>

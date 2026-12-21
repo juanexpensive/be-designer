@@ -1,0 +1,27 @@
+{
+  "name": "ui-review",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "ui-review": "cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "files": [
+    "*.js",
+    "public"
+  ],
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

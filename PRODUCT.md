@@ -1,0 +1,1 @@
+UI Review permite a una persona revisar capturas privadas en escritorio, marcar zonas y transmitir decisiones a cualquier agente mediante archivos locales. El usuario escribe las notas y valida cada ronda. El agente captura, lee y responde.

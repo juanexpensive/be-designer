@@ -1,0 +1,1 @@
+Tablero de trabajo en tres columnas. La captura ocupa el centro sobre gris neutro. Laterales blancos con divisores finos, texto de sistema y controles compactos. Azul para seleccion y acciones, pines numerados con borde blanco. Tema oscuro equivalente.

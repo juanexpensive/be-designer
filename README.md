@@ -4,6 +4,8 @@
 
 Revisa capturas en el navegador y entrega las decisiones mediante Markdown, JSON y PNG. El tablero funciona sin internet y escucha solo en 127.0.0.1. Las capturas, textos y recortes pueden contener datos privados. No publiques la carpeta de trabajo.
 
+[Abrir el acceso al tablero](https://juanexpensive.github.io/be-designer/). GitHub Pages contiene únicamente los enlaces y las instrucciones. Inicia el servidor de vistas en el puerto 4178 o el de capturas en el 4177 en el mismo ordenador. También puedes abrir la URL local que imprime el comando.
+
 ## Instalación local
 
 Con Node 22 o superior y npm, ejecuta en este repositorio:
@@ -67,6 +69,7 @@ La captura web abre las URL indicadas (una por línea) en Chromium sin sesión y
 
 - Sin `--round` cada comando crea una ronda. Repite el mismo identificador alfanumérico con guiones para añadir pantallas o variantes distintas, de una en una. Usa `--description` al crearla. Recarga el navegador tras capturar. Para comparar, cambia de ronda manteniendo nombre, variante y tramo. La anterior es la última creada. Antes queda a la izquierda y usa pines naranjas. En superposición el deslizador controla la opacidad de la anterior.
 - Haz clic en un elemento, mantén Alt para subir al padre, selecciona Punto o arrastra una zona. El porcentaje restablece el zoom. Usa las barras de desplazamiento para recorrer la imagen ampliada. Pulsa una nota para localizar su pin. Las flechas de la nota cambian el orden sin renumerar.
+- El extremo del trazo del pin indica el punto marcado. La dirección del navegador conserva la ronda, la pantalla y el filtro para que puedas volver con Atrás, Adelante o un marcador local. Las notas no se incluyen en la dirección.
 - N abre una nota en la última posición o en el centro. 1 a 4 eligen el tipo antes de crearla, en el orden del menú. Dentro del texto usa Alt más el número. Las flechas cambian de pantalla fuera de los selectores. Supr borra la nota seleccionada con confirmación y Esc cancela.
 - Guardar actualiza los archivos de inmediato. Listo regenera el resumen y los recortes de la ronda actual. Al revisar notas anteriores su estado se guarda en la ronda de origen. Copiar como prompt copia el Markdown actual. Adjunta los PNG por separado si procede. Con `export` puedes regenerar sin navegador. Ctrl+C detiene el servidor.
 

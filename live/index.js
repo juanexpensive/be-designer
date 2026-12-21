@@ -76,7 +76,7 @@ export async function connect(repo, o, base) {
   );
   const round = {
     version: 1,
-    id: "live",
+    id: "@live",
     description: "Codigo local",
     date: new Date().toISOString(),
     screens,

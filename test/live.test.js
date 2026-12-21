@@ -74,6 +74,14 @@ test(
     );
     await frame.getByText("Cambio guardado").waitFor();
     assert.equal(await p.locator("article").count(), 1);
+    await p.locator("nav .active").focus();
+    await p.keyboard.press("ArrowRight");
+    await p.waitForFunction(() =>
+      document.activeElement?.matches("nav .active"),
+    );
+    assert.match(await p.innerText("nav .active"), /1\.3/);
+    await p.goBack();
+    assert.match(await p.innerText("nav .active"), /1\.0/);
     assert.deepEqual(errors, []);
   },
 );
@@ -127,6 +135,128 @@ test(
         }
       }
     }
+    const last = await p.innerText("#name");
+    await p.selectOption("#filter", { index: 1 });
+    assert.equal(await p.innerText("#name"), last);
+    assert.equal(await rows.count(), 9);
+    await p.goBack();
+    assert.equal(await rows.count(), 36);
+    assert.equal(await p.innerText("#name"), last);
     assert.deepEqual(errors, []);
   },
 );
+test("dos servidores conservan las notas y una ronda llamada live", async (t) => {
+  const { p, cwd } = await start(t, false);
+  const cli = process.cwd() + "/cli.js";
+  fs.mkdirSync(cwd + "/images");
+  await sharp({
+    create: { width: 720, height: 900, channels: 3, background: "blue" },
+  })
+    .png()
+    .toFile(cwd + "/images/demo.png");
+  const child = spawn(
+    process.execPath,
+    [cli, "import", "images", "--round", "live"],
+    { cwd },
+  );
+  assert.equal((await once(child, "exit"))[0], 0);
+  const server = spawn(
+    process.execPath,
+    [cli, "open", "--port", "0", "--no-open"],
+    { cwd },
+  );
+  t.after(() => server.kill());
+  const host = String((await once(server.stdout, "data"))[0]).trim();
+  const directory = cwd + "/.ui-review/rounds/live/";
+  const key = JSON.parse(fs.readFileSync(directory + "round.json")).screens[0]
+    .key;
+  const app = new URL(p.url()).origin;
+  const list = await (await fetch(app + "/rounds")).json();
+  assert.equal(new Set(list.rounds.map((r) => r.id)).size, 2);
+  fs.mkdirSync(directory + "notes.lock");
+  fs.writeFileSync(directory + "notes.lock/" + child.pid, "");
+  const results = await Promise.all(
+    [host, app].map((origin, i) =>
+      fetch(origin + "/notes?r=live", {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "add",
+          key,
+          text: "test " + i,
+          type: "Pregunta",
+          index: null,
+          point: { x: 50, y: 50 },
+          bounds: { x: 1, y: 1, width: 600, height: 850 },
+        }),
+      }),
+    ),
+  );
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(directory + "notes.json")).notes.length,
+    2,
+  );
+});
+test("el pin sigue la segunda fila aunque ambas tengan el mismo texto", async (t) => {
+  const { p, file, cwd, frame } = await start(t, false);
+  fs.writeFileSync(
+    file,
+    "export default function Card(){return <div>{[1,2].map(n=><div key={n} style={{height:120}}>Fila</div>)}</div>}",
+  );
+  await frame.getByText("Fila", { exact: true }).nth(1).waitFor();
+  await p.waitForFunction(() =>
+    document.querySelector("footer").innerText.includes("Card.tsx"),
+  );
+  await annotate(
+    p,
+    frame.getByText("Fila", { exact: true }).nth(1),
+    cwd,
+    /Card.tsx:1/,
+  );
+  await p.waitForFunction(() =>
+    document.querySelector("footer").innerText.includes("Card.tsx"),
+  );
+  const figure = await p.locator("figure").boundingBox();
+  const pin = await p.locator(".pin").boundingBox();
+  assert.ok(pin.y > figure.y + (figure.height * 120) / 844);
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replace("<div>{", "<div><h1>Titulo</h1>{"),
+  );
+  await frame.getByText("Titulo").waitFor();
+  await p.waitForFunction(() =>
+    document.querySelector("footer").innerText.includes("Card.tsx"),
+  );
+  const moved = await p.locator(".pin").boundingBox();
+  assert.ok(moved?.y > pin.y);
+});
+test("el pin se queda visible en la parte recortada de una vista", async (t) => {
+  const { p, file, cwd, frame } = await start(t, false);
+  fs.writeFileSync(
+    file,
+    'export default function Card(){return <div style={{overflow:"auto",height:500}}><div style={{height:200}}>Ancla</div><div style={{height:900}}>Resto</div></div>}',
+  );
+  const el = frame.getByText("Ancla", { exact: true });
+  await el.waitFor();
+  const preview = p.frames().find((f) => f.url().includes("/view?"));
+  await preview.waitForFunction(() => window.reviewTree?.length);
+  await preview.evaluate(() => window.scrollPreview(90));
+  await preview.waitForFunction(() => window.reviewOffset === 90);
+  const note = await annotate(p, el, cwd, /Card.tsx:1/);
+  assert.equal(note.offset, 90);
+  await p.waitForFunction(() =>
+    document.querySelector("footer").innerText.includes("Card.tsx"),
+  );
+  await p
+    .frames()
+    .find((f) => f.url().includes("/view?"))
+    .waitForFunction(() => window.reviewOffset === 90);
+  await p.waitForSelector(".pin:visible");
+  const marker = await p.locator(".pin").boundingBox();
+  const fig = await p.locator("figure").boundingBox();
+  assert.ok(marker.y > fig.y && marker.y < fig.y + 30);
+});

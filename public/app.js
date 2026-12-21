@@ -62,7 +62,21 @@ async function request(path, data) {
     );
   return path.startsWith("/md") ? res.text() : res.json();
 }
-const { project, rounds } = await request("/rounds");
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+}
+function failed() {
+  notice(
+    "No se pudo cargar el tablero. Comprueba el servidor local y recarga la p\u00e1gina.",
+  );
+  $("notice").append(button("Recargar", () => location.reload()));
+  $("info").textContent = "";
+}
+const { project, rounds } = await request("/rounds").catch(() => {
+  failed();
+  return { project: "", rounds: [] };
+});
 let frame,
   version = 0,
   offset = 0,
@@ -78,7 +92,8 @@ function scrollLive(value) {
 window.addEventListener("message", (e) => {
   if (!frame || e.source !== frame.contentWindow) return;
   if (e.data.error) {
-    $("info").textContent = e.data.error;
+    notice("Error al renderizar la vista. " + e.data.error);
+    $("info").textContent = "Revisa el componente en el repositorio.";
     return;
   }
   if (!Array.isArray(e.data.nodes)) return;
@@ -100,22 +115,36 @@ window.addEventListener("message", (e) => {
           b.source.component === n.element.source.component &&
           b.text === n.element.text,
       );
+      const sameLine = matches.filter(
+        (b) => b.source.line === n.element.source.line,
+      );
+      const candidates = sameLine.length ? sameLine : matches;
       const anchor =
-        matches.length === 1
-          ? matches[0]
-          : matches.find((b) => b.source.line === n.element.source.line);
+        candidates.length === 1
+          ? candidates[0]
+          : candidates.find((b) =>
+              n.element.occurrence == null
+                ? b === boxes[n.index]
+                : b.occurrence === n.element.occurrence,
+            );
       if (anchor) {
         const { x, y, width, height } = anchor.bounds;
+        const original = n.element.bounds;
         point = {
-          x: x + (width * (n.point.x - n.bounds.x)) / n.bounds.width,
-          y: y + (height * (n.point.y - n.bounds.y)) / n.bounds.height,
+          x: x + (width * (n.point.x - original.x)) / original.width,
+          y: y + (height * (n.point.y - original.y)) / original.height,
         };
         position(pin, point);
+        pin.classList.toggle(
+          "below",
+          (point.y * pin.parentElement.clientHeight) / screen.height < 40,
+        );
       }
       pin.hidden = !anchor || point.y < 0 || point.y > screen.height;
     } else pin.hidden = Math.abs(Number(pin.dataset.offset) - offset) > 1;
   }
   if (hover && !drag && !dialog.open) hover(false);
+  if (boxes.length) notice("");
   if (boxes.length && !hover) hint();
 });
 function mount(fig, z) {
@@ -176,16 +205,20 @@ $("theme").onclick = () =>
   (localStorage.theme = document.documentElement.classList.toggle("dark")
     ? "dark"
     : "light");
-function choose() {
+function choose(state) {
   round = rounds.find((r) => r.id === $("round").value);
   prev = rounds.find((r) => r.id === round.previous);
   options($("filter"), [
-    "Todas las variantes",
+    "Variantes",
     ...new Set(round.screens.map((s) => s.variant)),
   ]);
-  filter();
+  if (state instanceof URLSearchParams) {
+    if (round.screens.some((s) => s.variant === state.get("v")))
+      $("filter").value = state.get("v");
+    filter(state.get("k"));
+  } else filter();
 }
-function filter() {
+function filter(desired) {
   rows = round.screens
     .filter(
       (s) => !$("filter").selectedIndex || s.variant === $("filter").value,
@@ -194,11 +227,22 @@ function filter() {
       round.live ? a.view - b.view : a.name.localeCompare(b.name, "es"),
     );
   $("total").textContent = new Set(rows.map((s) => s.name)).size;
-  show(rows[0]);
+  show(
+    rows.find((s) => s.key === desired) ||
+      rows.find((s) => s.name === screen?.name && s.part === screen.part) ||
+      rows[0],
+  );
 }
 async function show(s) {
   const ticket = ++sequence;
   screen = s;
+  notice("Cargando " + s.name + "...");
+  $("count").textContent = "";
+  const state = new URLSearchParams({ r: round.id, k: s.key });
+  if ($("filter").selectedIndex) state.set("v", $("filter").value);
+  const hash = "#" + state;
+  if (location.hash !== hash)
+    history[location.hash ? "pushState" : "replaceState"](null, "", hash);
   offset = 0;
   frame = null;
   $("info").textContent = "Cargando...";
@@ -216,34 +260,43 @@ async function show(s) {
   canvas.replaceChildren();
   $("notes").replaceChildren();
   const nav = document.querySelector("nav");
+  const focused = nav.contains(document.activeElement);
   nav.replaceChildren();
   for (const [name, group] of Object.entries(
     Object.groupBy(rows, (s) => s.name),
   )) {
     nav.append(node("h3", name));
-    for (const row of group)
-      nav.append(
-        button(
-          row.variant + (row.part > 1 ? " / " + row.part : ""),
-          () => show(row),
-          (row === s ? "active " : "") +
-            (row.variant.includes("oscuro") ? "night" : ""),
-        ),
-      );
+    for (const row of group) {
+      const label = row.variant + (row.part > 1 ? " / " + row.part : "");
+      const choice = button(label, () => show(row), row === s ? "active" : "");
+      choice.setAttribute("aria-label", name + " / " + label);
+      if (row === s) choice.setAttribute("aria-current", "true");
+      nav.append(choice);
+    }
   }
+  const current = nav.querySelector(".active");
+  if (focused) current.focus({ preventScroll: true });
+  if (matchMedia("(min-width:701px)").matches)
+    current.scrollIntoView({ block: "nearest" });
   prior = prev?.screens.find(
     (p) => p.name === s.name && p.variant === s.variant && p.part === s.part,
   );
   compare.disabled = !prior;
   compare.selectedIndex = prior ? 1 : 0;
-  const [tree, data, old] = await Promise.all([
+  const result = await Promise.all([
     round.live
       ? request("/revision")
       : request("/tree?r=" + round.id + "&k=" + s.key),
     request("/notes?r=" + round.id),
     prior ? request("/notes?r=" + prev.id) : null,
-  ]);
+  ]).catch(() => null);
   if (ticket !== sequence) return;
+  if (!result) {
+    failed();
+    return;
+  }
+  const [tree, data, old] = result;
+  notice("");
   if (round.live) version = tree;
   boxes = round.live ? [] : tree;
   notes = data.notes;
@@ -283,7 +336,7 @@ function draw() {
     1,
     (viewer.clientWidth - 48 - (split ? 20 : 0)) /
       (screen.width * (split ? 2 : 1)),
-    Math.max(250, viewer.clientHeight - 46) / screen.height,
+    Math.max(96, viewer.clientHeight - 46) / screen.height,
   );
   const z = zoom || Math.max(0.025, fit);
   $("zoom").textContent = Math.round(z * 100) + "%";
@@ -297,7 +350,16 @@ function draw() {
     fig.style.width = screen.width * z + "px";
     fig.style.height = screen.height * z + "px";
     const img = (src, cls = "") =>
-      Object.assign(node("img", "", cls), { src, alt: screen.name });
+      Object.assign(node("img", "", cls), {
+        src,
+        alt: screen.name,
+        onerror: () =>
+          notice(
+            "Falta la imagen de " +
+              screen.name +
+              ". Comprueba la carpeta de la ronda.",
+          ),
+      });
     if (round.live) {
       boxes = [];
       $("info").textContent = "Preparando vista local...";
@@ -322,7 +384,13 @@ function draw() {
           () => focusNote(item, pin, r, n),
           "pin" + (before ? " old" : ""),
         );
+        pin.classList.toggle(
+          "below",
+          n.relative.point.y * screen.height * z < 40,
+        );
         pin.title = n.text;
+        pin.setAttribute("aria-label", "Nota " + n.id + ". " + n.text);
+
         pin.dataset.offset = n.offset || 0;
         position(pin, {
           x: n.relative.point.x * screen.width,
@@ -334,7 +402,11 @@ function draw() {
           "",
           "" + (selected?.n.id === n.id && selected.r === r ? "active" : ""),
         );
-        item.onclick = () => focusNote(item, pin, r, n);
+        const locate = button("", () => focusNote(item, pin, r, n), "locate");
+        locate.setAttribute(
+          "aria-label",
+          "Localizar nota " + n.id + ". " + n.text,
+        );
         const status = node("select");
         options(status, ["No resuelta", "Resuelta", "Descartada"]);
         status.value = n.status;
@@ -342,10 +414,15 @@ function draw() {
         status.onclick = (e) => e.stopPropagation();
         status.onchange = () =>
           save(r, { kind: "edit", id: n.id, status: status.value });
-        item.append(
+        locate.append(
           node("span", n.id, "number" + (before ? " old" : "")),
           node("b", (before ? "Antes / " : "") + n.type),
-          node("p", n.text),
+        );
+        const body = node("p", n.text);
+        body.onclick = () => locate.click();
+        item.append(
+          locate,
+          body,
           node(
             "small",
             n.sample +
@@ -362,27 +439,42 @@ function draw() {
             node("small", locationOf(n.element.source), "location"),
             status,
           );
+        else if (n.element?.selector || n.element?.resourceId)
+          item.insertBefore(
+            node(
+              "code",
+              n.element.selector || n.element.resourceId,
+              "location",
+            ),
+            status,
+          );
         const swatch = node("i");
         swatch.style.backgroundColor = n.sample;
         item.querySelector("small").prepend(swatch);
         if (n.agent_reply) item.append(node("p", n.agent_reply));
+        const actions = node("div", "", "actions");
+        item.append(actions);
+        const group = (before ? older : notes).filter(
+          (note) => note.key === n.key,
+        );
         for (const [title, fn] of [
           ["Editar", () => edit(r, n)],
           ["\u2191", () => move(-1)],
           ["\u2193", () => move(1)],
           ["Borrar", () => remove(r, n)],
         ]) {
-          item.append(
-            button(title, (e) => {
-              e.stopPropagation();
-              fn();
-            }),
+          const action = button(title, fn);
+          const up = title === "\u2191",
+            down = title === "\u2193";
+          action.disabled =
+            (up && group[0] === n) || (down && group.at(-1) === n);
+          action.setAttribute(
+            "aria-label",
+            (up ? "Subir" : down ? "Bajar" : title) + " nota " + n.id,
           );
+          actions.append(action);
         }
         function move(delta) {
-          const group = (before ? older : notes).filter(
-            (note) => note.key === n.key,
-          );
           const other = group[group.indexOf(n) + delta];
           if (other) save(r, { kind: "move", id: n.id, target: other.id });
         }
@@ -482,9 +574,10 @@ function bind(fig) {
 }
 function edit(r, n) {
   if (r.live && !n.id) {
-    if (!boxes.length) return;
+    if (!boxes?.length) return;
     n = { ...n, version, offset };
   }
+  $("issue").textContent = "";
   $("source").textContent = locationOf(n.element?.source || n.source);
   draft = { r, n };
   $("heading").textContent = n.id ? "Editar nota " + n.id : "Nueva nota";
@@ -501,7 +594,11 @@ async function save(r, data) {
 }
 document.querySelector("form").onsubmit = async (e) => {
   e.preventDefault();
-  if (!$("text").value.trim()) return;
+  if (!$("text").value.trim()) {
+    $("issue").textContent = "Escribe un comentario antes de guardar.";
+    $("text").focus();
+    return;
+  }
   const { r, n } = draft;
   e.submitter.disabled = true;
   try {
@@ -513,7 +610,7 @@ document.querySelector("form").onsubmit = async (e) => {
     });
     dialog.close();
   } catch (error) {
-    $("source").textContent = error.message;
+    $("issue").textContent = error.message;
   } finally {
     e.submitter.disabled = false;
   }
@@ -524,7 +621,16 @@ function remove(r, n) {
     save(r, { kind: "delete", id: n.id });
 }
 $("round").onchange = choose;
-$("filter").onchange = filter;
+$("filter").onchange = () => filter();
+function restore() {
+  const state = new URLSearchParams(location.hash.slice(1));
+  const target = rounds.find((r) => r.id === state.get("r")) || rounds[0];
+  $("round").value = target.id;
+  choose(state);
+}
+window.onpopstate = () => {
+  if (rounds.length) restore();
+};
 compare.onchange = () => {
   zoom = 0;
   draw();
@@ -546,7 +652,9 @@ $("zoom").onclick = () => {
 };
 $("done").onclick = async () => {
   await save(round, { kind: "export" });
-  toast("Guardado en " + round.id + "/notes.md");
+  toast(
+    "Guardado en " + (round.live ? "live" : "rounds/" + round.id) + "/notes.md",
+  );
 };
 $("copy").onclick = async () => {
   await navigator.clipboard.writeText(await request("/md?r=" + round.id));
@@ -606,15 +714,17 @@ window.onkeydown = (e) => {
   }
 };
 if (rounds.length) {
-  choose();
+  restore();
   if (rounds.some((r) => r.live)) refresh();
   new ResizeObserver(() => {
     if (!zoom) draw();
   }).observe(viewer);
 } else {
-  $("info").textContent =
-    "Captura o importa una pantalla y recarga el tablero.";
+  if ($("notice").hidden)
+    notice(
+      "Todav\u00eda no hay pantallas. Ejecuta ui-review live o importa una carpeta con ui-review import y recarga el tablero.",
+    );
   document
-    .querySelectorAll("button:not(#theme),select")
+    .querySelectorAll("header button:not(#theme),select,.zoom button")
     .forEach((el) => (el.disabled = true));
 }

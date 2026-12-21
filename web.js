@@ -18,10 +18,23 @@ export async function web(o, url, save) {
       : [url];
     for (const [i, u] of urls.entries()) {
       await page.goto(u);
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const animations = document.getAnimations();
+        for (const animation of animations) {
+          if (
+            animation.playbackRate &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime)
+          )
+            animation.finish();
+          else animation.pause();
+        }
+        await Promise.allSettled(
+          animations.map((animation) => animation.ready),
+        );
+      });
       const png = await page.screenshot({
         fullPage: true,
-        animations: "disabled",
       });
       const tree = await page.evaluate(() => {
         const map = new Map(),

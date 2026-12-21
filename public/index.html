@@ -21,7 +21,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />
       </svg></button
-    ><button id="copy">
+    ><button
+      id="copy"
+      aria-label="Copiar como prompt"
+      title="Copiar como prompt"
+    >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="8" y="8" width="13" height="13" rx="2" />
         <path d="M15 5V3H3v12h2" /></svg
@@ -36,7 +40,7 @@
     <aside>
       <h2>Pantallas <span id="total"></span></h2>
       <select id="filter" aria-label="Variante"></select>
-      <nav></nav>
+      <nav aria-label="Pantallas y variantes"></nav>
     </aside>
     <section>
       <div class="bar">
@@ -64,7 +68,10 @@
           ><button id="plus" aria-label="Acercar">+</button>
         </div>
       </div>
-      <div id="viewer"><div id="canvas"></div></div>
+      <div id="viewer">
+        <div id="notice" role="status" hidden></div>
+        <div id="canvas"></div>
+      </div>
       <footer id="info"></footer>
     </section>
     <aside>
@@ -95,17 +102,20 @@
       </div>
     </aside>
   </main>
-  <dialog>
+  <dialog aria-labelledby="heading">
     <form>
       <h2 id="heading"></h2>
       <small id="source"></small>
-      <select id="type" aria-label="Tipo"></select
+      <label for="type">Tipo de nota</label
+      ><select id="type" aria-label="Tipo"></select
+      ><label for="text">Comentario</label
       ><textarea
         id="text"
         required
-        placeholder="Escribe tu nota..."
+        placeholder="&iquest;Qu&eacute; quieres mantener o cambiar?"
         rows="5"
       ></textarea>
+      <small id="issue" role="alert"></small>
       <div class="bar">
         <button type="button" id="cancel">Cancelar</button
         ><button class="primary">Guardar</button>

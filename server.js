@@ -1,12 +1,54 @@
 import http from "node:http";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
+import { setTimeout as wait } from "node:timers/promises";
 import { read, tree, enrich, markdown } from "./notes.js";
 function atomic(file, text) {
   fs.writeFileSync(file + ".tmp", text);
   fs.renameSync(file + ".tmp", file);
 }
+function recoverLock(lock) {
+  try {
+    const files = fs.readdirSync(lock);
+    if (!files.length) {
+      if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmdirSync(lock);
+      return;
+    }
+    if (files.length !== 1 || !/^\d+$/.test(files[0])) return;
+    try {
+      process.kill(Number(files[0]), 0);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+      fs.unlinkSync(lock + "/" + files[0]);
+      fs.rmdirSync(lock);
+    }
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY", "EPERM"].includes(error.code)) throw error;
+  }
+}
 async function update(base, r, action, live) {
+  const lock = base + "notes.lock";
+  const owner = lock + "/" + process.pid;
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      fs.writeFileSync(owner, "");
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST" || Date.now() > deadline) throw error;
+      recoverLock(lock);
+      await wait(40);
+    }
+  }
+  try {
+    return await writeNotes(base, r, action, live);
+  } finally {
+    fs.unlinkSync(owner);
+    fs.rmdirSync(lock);
+  }
+}
+async function writeNotes(base, r, action, live) {
   const file = base + "notes.json",
     data = read(file),
     list = data.notes;
@@ -97,7 +139,13 @@ export async function start(cmd, o, dir, rounds, config, live) {
       if (
         "http://" + req.headers.host !== origin ||
         (req.headers.origin && req.headers.origin !== origin) ||
-        req.headers["sec-fetch-site"] === "cross-site"
+        (req.headers["sec-fetch-site"] === "cross-site" &&
+          !(
+            req.method === "GET" &&
+            req.url === "/" &&
+            req.headers["sec-fetch-mode"] === "navigate" &&
+            req.headers["sec-fetch-dest"] === "document"
+          ))
       )
         return res.writeHead(403).end();
       const url = new URL(req.url, origin),

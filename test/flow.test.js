@@ -58,6 +58,19 @@ test(
       if (!r.url().startsWith(origin)) errors.push(r.url());
     });
     await p.goto(origin);
+    const foreign = {
+      "Sec-Fetch-Site": "cross-site",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Dest": "document",
+    };
+    assert.equal(
+      (await p.request.get(origin, { headers: foreign })).status(),
+      200,
+    );
+    assert.equal(
+      (await p.request.get(origin + "/rounds", { headers: foreign })).status(),
+      403,
+    );
     async function select(id) {
       await p.selectOption("#round", id);
       await p.waitForSelector("figure img");
@@ -101,6 +114,15 @@ test(
     const base = cwd + "/.ui-review/rounds/inicio/";
     const read = () => JSON.parse(fs.readFileSync(base + "notes.json")).notes;
     assert.equal(read()[0].element.selector, "#enviar");
+    const locate = p.getByRole("button", { name: /Localizar nota 1/ });
+    await locate.focus();
+    await p.keyboard.press("Enter");
+    assert.equal(await p.locator("article.active").count(), 1);
+    const marker = await p.locator(".pin").first().boundingBox();
+    assert.ok(marker.y + marker.height < b.y + b.height * 0.36);
+    await p.reload();
+    await p.waitForSelector("article");
+    assert.equal(await p.inputValue("#round"), "inicio");
     assert.ok(read()[1].bounds.width > 1);
     await p.click("#done");
     await p.waitForSelector("#toast");
@@ -146,3 +168,45 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+test("imagen y caja se congelan en el mismo fotograma", async () => {
+  fs.mkdirSync("output", { recursive: true });
+  const cwd = fs.mkdtempSync(process.cwd() + "/output/animation-");
+  fs.writeFileSync(
+    cwd + "/page.html",
+    '<style>body{margin:0}div{width:50px;height:50px;background:red;animation:move 60s linear -55s infinite}@keyframes move{to{transform:translateX(200px)}}@keyframes enter{from{opacity:0}to{opacity:1}}#intro{animation:enter 1s 60s both}</style><div id="box"></div><p id="intro">Visible</p>',
+  );
+  execFileSync(
+    process.execPath,
+    [
+      process.cwd() + "/cli.js",
+      "capture",
+      "web",
+      pathToFileURL(cwd + "/page.html").href,
+      "--round",
+      "animated",
+      "--name",
+      "test",
+    ],
+    { cwd },
+  );
+  const dir = cwd + "/.ui-review/rounds/animated/screens/";
+  const file =
+    dir +
+    fs
+      .readdirSync(dir)
+      .find((f) => f.endsWith(".png"))
+      .slice(0, -4);
+  const { x } = JSON.parse(
+    fs.readFileSync(file + ".elements.json"),
+  ).elements.find((e) => e.selector === "#box").bounds;
+  const pixel = await sharp(file + ".png")
+    .extract({ left: Math.round(x) + 25, top: 25, width: 1, height: 1 })
+    .raw()
+    .toBuffer();
+  assert.equal(pixel[1], 0);
+  assert.ok(
+    JSON.parse(fs.readFileSync(file + ".elements.json")).elements.some(
+      (e) => e.selector === "#intro",
+    ),
+  );
+});

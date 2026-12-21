@@ -19,6 +19,7 @@ function sources(el) {
 }
 let scroller;
 function measure() {
+  const occurrences = new Map();
   const nodes = [],
     map = new Map();
   scroller =
@@ -52,8 +53,17 @@ function measure() {
     )
       .trim()
       .slice(0, 120);
+    const key = JSON.stringify([
+      source.file,
+      source.component,
+      source.line,
+      text,
+    ]);
+    const occurrence = occurrences.get(key) || 0;
+    occurrences.set(key, occurrence + 1);
     map.set(el, nodes.length);
     nodes.push({
+      occurrence,
       source,
       trace,
       text,

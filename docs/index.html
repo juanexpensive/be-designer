@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>UI Review | Abrir tablero</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #fff;
+        --ink: #12344d;
+        --quiet: #475867;
+        --line: #cfd7df;
+        --link: #2c5cc5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #132637;
+          --ink: #e7f2ff;
+          --quiet: #c0d2df;
+          --line: #475867;
+          --link: #a9c1ff;
+        }
+      }
+      body {
+        margin: 0 auto;
+        width: min(92%, 660px);
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+      }
+      header {
+        margin: 7vh 0 11vh;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 21px;
+        font-weight: 650;
+      }
+      h1 {
+        font-size: clamp(32px, 5vw, 46px);
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+        margin-bottom: 16px;
+      }
+      p {
+        color: var(--quiet);
+        max-width: 56ch;
+      }
+      a {
+        color: var(--link);
+        text-underline-offset: 4px;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        flex-wrap: wrap;
+        margin: 32px 0 52px;
+      }
+      nav a:first-child {
+        background: var(--ink);
+        color: var(--paper);
+        padding: 11px 20px;
+        font-weight: 600;
+        text-decoration: none;
+        border-radius: 4px;
+      }
+      details {
+        border-block: 1px solid var(--line);
+        padding: 18px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      code {
+        display: block;
+        overflow-wrap: anywhere;
+        margin: 12px 0;
+        font-size: 14px;
+      }
+      footer {
+        padding: 24px 0;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#15b8a6" d="M2 14A12 12 0 0 1 14 2h7L2 21Z" />
+        <path fill="#2c5cc5" d="M2 24 24 2h6v7L9 30H2Z" />
+        <path fill="#f99c36" d="M12 30 30 12v6a12 12 0 0 1-12 12Z" /></svg
+      >UI Review
+    </header>
+    <main>
+      <h1>Abre tu tablero local</h1>
+      <p>
+        Revisa una vista, se&ntilde;ala un elemento y deja una nota junto a la
+        l&iacute;nea de c&oacute;digo. Tus archivos se quedan en este equipo.
+      </p>
+      <nav>
+        <a href="http://127.0.0.1:4178/" rel="noreferrer"
+          >Abrir vistas en vivo &rarr;</a
+        ><a href="http://127.0.0.1:4177/" rel="noreferrer">Revisar capturas</a>
+      </nav>
+      <details>
+        <summary>&iquest;No se abre el tablero?</summary>
+        <p>
+          El servidor debe estar en marcha en este ordenador. Desde tu carpeta
+          de revisi&oacute;n, inicia solo el modo que necesites. Las vistas en
+          vivo tambi&eacute;n incluyen las capturas guardadas en esa carpeta.
+        </p>
+        <strong>Vistas en vivo</strong
+        ><code>ui-review live "ruta/al/repo" --port 4178</code>
+        <p>
+          Para una vista React concreta, a&ntilde;ade
+          <kbd>--entry src/Preview.tsx</kbd>.
+        </p>
+        <strong>Capturas</strong><code>ui-review open --port 4177</code>
+      </details>
+    </main>
+    <footer>
+      <a href="https://github.com/juanexpensive/be-designer#readme"
+        >Instalaci&oacute;n y gu&iacute;a de uso</a
+      >
+    </footer>
+  </body>
+</html>

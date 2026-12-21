@@ -48,6 +48,18 @@ async function update(base, r, action, live) {
     fs.rmdirSync(lock);
   }
 }
+const replyKind = Symbol("agent_reply");
+export async function reply(base, id, text) {
+  const round = fs.existsSync(base + "round.json")
+    ? read(base + "round.json")
+    : {
+        id: "@live",
+        description: "Codigo local",
+        date: new Date().toISOString(),
+        live: true,
+      };
+  await update(base, round, { kind: replyKind, id, text });
+}
 async function writeNotes(base, r, action, live) {
   const file = base + "notes.json",
     data = read(file),
@@ -96,6 +108,11 @@ async function writeNotes(base, r, action, live) {
   } else {
     if (!n) throw Error("Recarga el tablero");
     const i = list.indexOf(n);
+    if (action.kind === replyKind) {
+      if (n.status !== "No resuelta" || n.agent_reply || !action.text?.trim())
+        throw Error("La nota esta cerrada, ya tiene respuesta o falta texto");
+      n.agent_reply = action.text.trim();
+    }
     if (action.kind === "delete") list.splice(i, 1);
     if (action.kind === "edit")
       for (const k of ["type", "status", "text"])
@@ -123,6 +140,7 @@ export async function start(cmd, o, dir, rounds, config, live) {
   }
   let origin,
     queue = Promise.resolve();
+  const instance = crypto.randomUUID();
   const server = http.createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
@@ -181,7 +199,8 @@ export async function start(cmd, o, dir, rounds, config, live) {
           return send("text/html; charset=utf-8", live.html(screen));
         }
       }
-      if (p === "/rounds") return json({ project: config.project, rounds: rs });
+      if (p === "/rounds")
+        return json({ project: config.project, rounds: rs, instance });
       const r = rs.find((r) => r.id === url.searchParams.get("r"));
       if (!r) return res.writeHead(404).end();
       const base = r.live ? ".ui-review/live/" : dir + r.id + "/";
@@ -223,8 +242,14 @@ export async function start(cmd, o, dir, rounds, config, live) {
       else res.writeHead(400).end("No se pudo completar la operacion");
     }
   });
+  if (process.send)
+    server.once("error", (error) => {
+      if (error.code !== "EADDRINUSE") throw error;
+      server.listen(0, "127.0.0.1");
+    });
   server.listen(Number(o.port ?? 4177), "127.0.0.1", () => {
     origin = "http://127.0.0.1:" + server.address().port;
+    if (process.send) process.send({ origin, instance });
     console.log(origin);
     if (!o["no-open"]) {
       const win = process.platform === "win32";

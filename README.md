@@ -82,6 +82,17 @@ La primera ejecución añade `.ui-review/` al archivo de exclusiones de Git del 
 - index y element identifican el nodo o son null. parents va del padre a la raíz. context describe la zona. sample y dominant son colores #rrggbb. El dominante es el RGB más frecuente de la zona o del entorno de 11 × 11 de un punto. crop es la ruta relativa al PNG marcado. agent_reply es texto opcional. El orden del array fija el orden de lectura.
 - `notes.md` resume las notas por pantalla y separa las cerradas. Las rutas `crops/note-01.png` se resuelven desde su carpeta. No edites el Markdown generado.
 
+## Skill para agentes
+
+`skills/be-designer` permite pedir a Claude Code o Codex «abre Be Designer» o «aplica mis notas de Be Designer» desde cualquier proyecto. Enlaza la carpeta, sin copiarla, porque el lanzador usa este repositorio:
+
+```powershell
+New-Item -ItemType Junction -Path $HOME\.claude\skills\be-designer -Target RUTA_DE_ESTE_REPO\skills\be-designer
+New-Item -ItemType Junction -Path $HOME\.agents\skills\be-designer -Target RUTA_DE_ESTE_REPO\skills\be-designer
+```
+
+El lanzador `scripts/board.mjs` tiene cuatro órdenes: `start` abre o reutiliza el tablero del proyecto y devuelve su URL, `notes` lista las notas pendientes, `reply` añade la respuesta del agente a una nota abierta y `where` indica la carpeta para capturas. Cada proyecto guarda sus notas por separado en `output/projects/`.
+
 ## Bloque para AGENTS.md o CLAUDE.md
 
 ```md

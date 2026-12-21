@@ -1,0 +1,4 @@
+interface:
+  display_name: "Be Designer"
+  short_description: "Abre el tablero local y aplica las notas de interfaz"
+  default_prompt: "Usa $be-designer para abrir el tablero del proyecto actual."

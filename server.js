@@ -222,11 +222,17 @@ export async function start(cmd, o, dir, rounds, config, live) {
         queue = task.catch(() => {});
         return json(await task);
       }
-      if (p === "/md")
+      if (p === "/md") {
+        if (url.searchParams.get("pending") === "1")
+          return send(
+            "text/plain; charset=utf-8",
+            markdown(r, read(base + "notes.json").notes, { pendingOnly: true }),
+          );
         return send(
           "text/plain; charset=utf-8",
           fs.readFileSync(base + "notes.md"),
         );
+      }
       const s = r.screens.find((s) => s.key === url.searchParams.get("k"));
       if (s && p === "/tree") return json(tree(base, s.key));
       if (s && p === "/image")

@@ -21,13 +21,19 @@ export function colors(data, index) {
   }
   return { sample: hex(index * 3), dominant };
 }
+export const clean = (value, max = 60) =>
+  String(value || "")
+    .replace(/[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
 const label = (e) =>
   [
     e.source
       ? e.source.component + " (" + e.source.file + ":" + e.source.line + ")"
       : "",
     e.source?.component === e.role ? "" : e.role || e.class,
-    e.text || e.description,
+    clean(e.text || e.description, 50),
     e.resourceId || e.selector,
   ]
     .filter(Boolean)
@@ -55,10 +61,10 @@ export async function enrich(base, screen, n, preview) {
       : { left: x, top: y, width, height };
   const data = await image.clone().extract(area).raw().toBuffer();
   const crop = "crops/note-" + String(n.id).padStart(2, "0") + ".png";
-  const left = Math.max(0, x - 100),
-    top = Math.max(0, y - 90),
-    cw = Math.min(w - left, width + 200),
-    ch = Math.min(h - top, height + 180);
+  const left = Math.max(0, x - 64),
+    top = Math.max(0, y - 64),
+    cw = Math.min(w - left, width + 128),
+    ch = Math.min(h - top, height + 128);
   const cx = Math.min(cw - 17, Math.max(17, px - left)),
     cy = Math.min(ch - 17, Math.max(17, py - top));
   const svg =
@@ -84,7 +90,7 @@ export async function enrich(base, screen, n, preview) {
   await image
     .extract({ left, top, width: cw, height: ch })
     .composite([{ input: Buffer.from(svg) }])
-    .png()
+    .png({ compressionLevel: 9, palette: true })
     .toFile(base + crop);
   const all = preview?.elements || tree(base, key),
     element = all[n.index] || null,
@@ -95,15 +101,15 @@ export async function enrich(base, screen, n, preview) {
     ["arriba", "en el centro", "abajo"][Math.floor((py / h) * 3)] +
     ", " +
     ["izquierda", "centro", "derecha"][Math.floor((px / w) * 3)];
-  const context =
-    region +
-    (parents.length
-      ? ", dentro de " +
-        ((e) => e.description || e.text || e.resourceId || e.role || e.class)(
-          parents.find((e) => e.description || e.text || e.resourceId) ||
-            parents[0],
-        )
-      : "");
+  const namedParent = parents
+    .filter(
+      (e) => !(e.bounds && e.bounds.width * e.bounds.height >= w * h * 0.85),
+    )
+    .map((e) =>
+      clean(e.description || e.text || e.resourceId || e.role || e.class, 40),
+    )
+    .find(Boolean);
+  const context = region + (namedParent ? ", dentro de " + namedParent : "");
   return {
     ...n,
     screen: screen.name,
@@ -125,55 +131,69 @@ export async function enrich(base, screen, n, preview) {
     ...colors(data, (py - area.top) * area.width + px - area.left),
   };
 }
-export function markdown(round, notes) {
-  const title = (n) => n.screen + " / " + n.variant + " / tramo " + n.part;
-  const out = [
-    "# " + round.description,
-    "",
-    round.id + " | " + round.date,
-    "",
-    "## Resumen",
-    "",
-  ];
+export function markdown(round, notes, options = {}) {
+  const title = (n) =>
+    n.screen + " / " + n.variant + (n.part > 1 ? " / tramo " + n.part : "");
+  const out = ["# " + round.description, round.id + " | " + round.date, ""];
   const active = (n) => n.status === "No resuelta";
-  for (const [name, group] of Object.entries(Object.groupBy(notes, title)))
-    out.push(
-      "- " +
-        name +
-        " : " +
-        group.filter(active).length +
-        " pendientes de " +
-        group.length,
-    );
-  for (const open of [true, false]) {
-    out.push("", open ? "## Pendientes" : "## Resueltas y descartadas");
-    for (const n of notes.filter((n) => active(n) === open))
+  const pending = notes.filter(active);
+  const closed = notes.filter((n) => !active(n));
+  if (notes.length) {
+    out.push("## Resumen");
+    for (const [name, group] of Object.entries(Object.groupBy(notes, title))) {
+      const openCount = group.filter(active).length;
+      if (options.pendingOnly && !openCount) continue;
       out.push(
-        "",
-        "### " + n.id + ". " + n.type + " / " + n.status,
-        "",
-        n.text,
-        "",
-        title(n) + "; " + n.context,
-        "",
-        n.element ? label(n.element) : "Zona libre",
-        ...(n.entry
-          ? ["Vista: " + n.entry + " / desplazamiento: " + n.offset + " px"]
-          : []),
-        "",
-        "Punto (" +
-          n.point.x +
-          ", " +
-          n.point.y +
-          "), zona " +
-          JSON.stringify(n.bounds) +
-          ", muestra " +
-          n.sample +
-          ", dominante " +
-          n.dominant,
-        "",
-        "[Recorte](" + n.crop + ")",
-        n.agent_reply ? "\nRespuesta: " + n.agent_reply : "",
+        "- " + name + " : " + openCount + " pendientes de " + group.length,
+      );
+    }
+  }
+  out.push("", "## Pendientes");
+  for (const n of pending) {
+    const loc = n.element ? label(n.element) : "Zona libre";
+    const ctx = clean(n.context, 80);
+    const size =
+      n.bounds && Number.isFinite(n.bounds.width)
+        ? " " + n.bounds.width + "x" + n.bounds.height
+        : "";
+    const colorText = [n.sample, n.dominant].filter(Boolean).join("/");
+    const geom =
+      "(" +
+      n.point.x +
+      "," +
+      n.point.y +
+      size +
+      (colorText ? " " + colorText : "") +
+      ")";
+    const meta = [
+      loc,
+      ctx,
+      geom,
+      n.offset ? "scroll " + n.offset + "px" : "",
+      n.crop ? "[Recorte](" + n.crop + ")" : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+    out.push(
+      "",
+      "### " + n.id + ". [" + n.type + "] " + title(n),
+      n.text,
+      "- " + meta,
+      ...(n.agent_reply ? ["- Respuesta: " + n.agent_reply] : []),
+    );
+  }
+  if (!options.pendingOnly) {
+    out.push("", "## Resueltas y descartadas");
+    for (const n of closed)
+      out.push(
+        "- #" +
+          n.id +
+          " [" +
+          n.status +
+          "] " +
+          n.screen +
+          ": " +
+          clean(n.text, 80),
       );
   }
   return out.join("\n") + "\n";

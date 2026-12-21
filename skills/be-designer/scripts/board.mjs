@@ -101,6 +101,34 @@ async function start(cwd, args, live) {
     throw error;
   }
 }
+const clean = (value, max = 60) =>
+  String(value || "")
+    .replace(/[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+function snippet(root, file, line, cache) {
+  if (!file || !Number.isInteger(line) || line < 1) return [];
+  const full = path.resolve(root, file);
+  if (!full.startsWith(root + path.sep) || !fs.existsSync(full)) return [];
+  let lines = cache.get(full);
+  if (!lines) {
+    lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
+    cache.set(full, lines);
+  }
+  const from = Math.max(0, line - 2);
+  const to = Math.min(lines.length, line + 3);
+  const slice = lines.slice(from, to);
+  const indents = slice
+    .filter((l) => l.trim())
+    .map((l) => l.match(/^\s*/)[0].length);
+  const trim = indents.length ? Math.min(...indents) : 0;
+  return slice.map((text, i) => {
+    const num = from + i + 1;
+    const mark = num === line ? ">" : "|";
+    return "    " + num + mark + " " + text.slice(trim).slice(0, 120);
+  });
+}
 function notes(cwd) {
   const base = path.join(cwd, ".ui-review");
   return [
@@ -110,6 +138,7 @@ function notes(cwd) {
     const data = read(path.join(folder, "notes.json"));
     if (!data) return [];
     const round = read(path.join(folder, "round.json"));
+    const pending = data.notes.filter((n) => n.status === "No resuelta");
     return [
       {
         mode: round ? "captures" : "live",
@@ -117,17 +146,124 @@ function notes(cwd) {
         title: round?.description,
         date: round?.date,
         summary: path.join(folder, "notes.md"),
-        pending: data.notes
-          .filter((n) => n.status === "No resuelta")
-          .map((n) => ({
-            id: n.id,
-            type: n.type,
-            screen: n.screen,
-            answered: !!n.agent_reply,
-          })),
+        items: pending,
+        pending: pending.map((n) => ({
+          id: n.id,
+          type: n.type,
+          screen: n.screen,
+          answered: !!n.agent_reply,
+        })),
       },
     ];
   });
+}
+function formatBrief(root, sources, options) {
+  let active = sources.filter((s) => s.items.length > 0);
+  if (options.round)
+    active = active.filter(
+      (s) =>
+        (s.mode === "live" && options.round === "@live") ||
+        s.round === options.round,
+    );
+  const skipped = [];
+  if (!options.all && !options.round) {
+    const live = active.filter((s) => s.mode === "live");
+    if (live.length) {
+      for (const s of active)
+        if (s.mode !== "live")
+          skipped.push((s.round || s.mode) + " (" + s.items.length + ")");
+      active = live;
+    }
+  }
+  const screenFilter = options.screen?.toLowerCase();
+  const cache = new Map();
+  const out = [];
+  for (const s of active) {
+    const list = screenFilter
+      ? s.items.filter((n) => n.screen?.toLowerCase().includes(screenFilter))
+      : s.items;
+    if (!list.length) continue;
+    const tag = s.mode === "live" ? "@live" : "round:" + s.round;
+    out.push(tag + " | " + s.summary);
+    for (const n of list) {
+      const answered = n.agent_reply ? " [respondida]" : "";
+      const variant = (n.variant || "").replace(" / letra ", " ");
+      out.push(
+        "#" +
+          n.id +
+          " [" +
+          n.type +
+          "]" +
+          answered +
+          " " +
+          n.screen +
+          (variant ? " (" + variant + ")" : "") +
+          ": " +
+          clean(n.text, 240),
+      );
+      const src = n.element?.source;
+      if (src) {
+        const text = clean(n.element.text || n.element.description, 45);
+        const scroll = n.offset ? " scroll:" + n.offset + "px" : "";
+        out.push(
+          "  loc: " +
+            src.component +
+            " " +
+            src.file +
+            ":" +
+            src.line +
+            (text ? ' "' + text + '"' : "") +
+            scroll,
+        );
+        const code = snippet(root, src.file, src.line, cache);
+        if (code.length) out.push(...code);
+      } else {
+        const elText = n.element
+          ? [
+              n.element.role || n.element.class,
+              clean(n.element.text || n.element.description, 45),
+              n.element.resourceId || n.element.selector,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : "Zona libre";
+        const ctx = clean(n.context, 50);
+        const geom =
+          "(" +
+          n.point.x +
+          "," +
+          n.point.y +
+          " " +
+          n.bounds.width +
+          "x" +
+          n.bounds.height +
+          " " +
+          [n.sample, n.dominant].filter(Boolean).join("/") +
+          ")";
+        out.push(
+          "  loc: " +
+            [elText, ctx, geom, n.crop ? "crop:" + n.crop : ""]
+              .filter(Boolean)
+              .join(" | "),
+        );
+      }
+      if (n.agent_reply) out.push("  reply: " + clean(n.agent_reply, 160));
+    }
+  }
+  if (!out.length) {
+    if (skipped.length)
+      return (
+        "Sin notas pendientes en @live. Otras rondas: " +
+        skipped.join(", ") +
+        " (--all)."
+      );
+    return "Sin notas pendientes.";
+  }
+  if (skipped.length)
+    out.push(
+      "Otras rondas con pendientes: " + skipped.join(", ") + " (--all).",
+    );
+  return out.join("\n");
 }
 async function main() {
   const {
@@ -141,7 +277,11 @@ async function main() {
       text: { type: "string" },
       entry: { type: "string" },
       component: { type: "string" },
+      round: { type: "string" },
+      screen: { type: "string" },
       captures: { type: "boolean" },
+      all: { type: "boolean" },
+      json: { type: "boolean" },
     },
   });
   if (!["start", "notes", "where", "reply"].includes(action))
@@ -204,8 +344,13 @@ async function main() {
       ...new Set([base, project, ...directories(path.join(project, "views"))]),
     ];
     const sources = folders.flatMap(notes);
-    if (action === "notes") result.sources = sources;
-    else {
+    if (action === "notes") {
+      if (!o.json) {
+        console.log(formatBrief(root, sources, o));
+        return;
+      }
+      result.sources = sources.map(({ items, ...rest }) => rest);
+    } else {
       const item = sources.find(
         (s) => s.summary === path.resolve(o.summary || "."),
       );
@@ -246,7 +391,7 @@ async function main() {
       }
     }
   }
-  console.log(JSON.stringify(result, null, 2));
+  console.log(JSON.stringify(result));
 }
 main().catch((e) => {
   console.error(e.message);

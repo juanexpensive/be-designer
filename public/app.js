@@ -657,7 +657,9 @@ $("done").onclick = async () => {
   );
 };
 $("copy").onclick = async () => {
-  await navigator.clipboard.writeText(await request("/md?r=" + round.id));
+  await navigator.clipboard.writeText(
+    await request("/md?r=" + round.id + "&pending=1"),
+  );
   toast("Resumen copiado");
 };
 window.onkeyup = (e) => {

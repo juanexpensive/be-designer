@@ -41,7 +41,13 @@ export const network = {
 export class ApiError extends Error {}
 const page = async () => ({ items: [], nextBeforeId: null, nextCursor: null });
 export const api = { notifications: page },
-  internalApi = { machines: page, bases: page, workTypes: page };
+  internalApi = { machines: page, bases: page, workTypes: async () => ({ items: [
+    { codigo: "TALLER", descripcion: "Trabajo en taller" },
+    { codigo: "LIMPIEZA", descripcion: "Limpieza de maquinaria" },
+    { codigo: "REVISION", descripcion: "Revisión de seguridad" },
+    { codigo: "TRASLADO", descripcion: "Traslado de equipo" },
+    { codigo: "FORMACION", descripcion: "Formación interna" },
+  ], nextBeforeId: null, nextCursor: null }) };
 const date = new Date();
 const order = {
   otId: "DEMO-104",

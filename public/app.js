@@ -303,6 +303,8 @@ async function show(s) {
   older = old?.notes || [];
   mode.options[0].disabled = !round.live && !boxes.length;
   mode.selectedIndex = round.live || boxes.length ? 0 : 1;
+  mode.options[3].hidden = mode.options[3].disabled = !round.live;
+  canvas.classList.remove("use");
   draw();
   viewer.scrollTo(0, 0);
 }
@@ -320,6 +322,11 @@ function position(el, b) {
     });
 }
 function hint() {
+  if (canvas.classList.contains("use")) {
+    $("info").textContent =
+      "Usar la app: pulsa y desliza como en el movil  |  Elemento: volver a las notas";
+    return;
+  }
   $("info").textContent =
     (round.live ? screen.file + "  |  " : "") +
     (compare.selectedIndex ? "Antes (naranja) / Ahora (azul)  |  " : "") +
@@ -630,6 +637,10 @@ function restore() {
 }
 window.onpopstate = () => {
   if (rounds.length) restore();
+};
+mode.onchange = () => {
+  canvas.classList.toggle("use", mode.selectedIndex === 3);
+  hint();
 };
 compare.onchange = () => {
   zoom = 0;

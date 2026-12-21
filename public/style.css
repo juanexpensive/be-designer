@@ -655,6 +655,12 @@ figure iframe {
   font-size: 13px;
   margin: 6px 0 12px;
 }
+#canvas.use iframe {
+  pointer-events: auto;
+}
+#canvas.use .box {
+  display: none;
+}
 #viewer:has(iframe) figure {
   overflow: hidden;
 }

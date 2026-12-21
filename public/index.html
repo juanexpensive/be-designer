@@ -7,22 +7,42 @@
   <link rel="stylesheet" href="/style.css" />
   <script type="module" src="/app.js"></script>
   <header>
-    <strong><b>&#9673;</b> UI Review</strong><span id="project"></span
+    <strong
+      ><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#15b8a6" d="M2 14A12 12 0 0 1 14 2h7L2 21Z" />
+        <path fill="#2c5cc5" d="M2 24 24 2h6v7L9 30H2Z" />
+        <path fill="#f99c36" d="M12 30 30 12v6a12 12 0 0 1-12 12Z" />
+      </svg>
+      UI Review</strong
+    ><span id="project"></span
     ><select id="round" aria-label="Ronda"></select
     ><span class="space"></span
-    ><button id="theme" title="Cambiar tema">&#9680;</button
-    ><button id="copy">Copiar como prompt</button
-    ><button id="done" class="primary">Listo</button>
+    ><button id="theme" title="Cambiar tema">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />
+      </svg></button
+    ><button id="copy">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="8" y="8" width="13" height="13" rx="2" />
+        <path d="M15 5V3H3v12h2" /></svg
+      >Copiar como prompt</button
+    ><button id="done" class="primary">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m4 12 5 5L20 6" /></svg
+      >Listo
+    </button>
   </header>
   <main>
     <aside>
-      <h2>Pantallas</h2>
+      <h2>Pantallas <span id="total"></span></h2>
       <select id="filter" aria-label="Variante"></select>
       <nav></nav>
     </aside>
     <section>
       <div class="bar">
-        <select id="mode" aria-label="Herramienta">
+        <div id="current"><b id="name"></b><small id="size"></small></div>
+        <span class="space"></span
+        ><select id="mode" aria-label="Herramienta">
           <option>Elemento</option>
           <option>Punto</option>
           <option>Rect&aacute;ngulo</option></select
@@ -36,10 +56,12 @@
           type="range"
           value="50"
           hidden
-        /><span class="space"></span
-        ><button id="minus" aria-label="Alejar">-</button
-        ><button id="zoom">Ajustar</button
-        ><button id="plus" aria-label="Acercar">+</button>
+        />
+        <div class="zoom">
+          <button id="minus" aria-label="Alejar">-</button
+          ><button id="zoom">Ajustar</button
+          ><button id="plus" aria-label="Acercar">+</button>
+        </div>
       </div>
       <div id="viewer"><div id="canvas"></div></div>
       <footer id="info"></footer>
@@ -47,6 +69,29 @@
     <aside>
       <h2>Notas <span id="count"></span></h2>
       <div id="notes"></div>
+      <div id="empty" hidden>
+        <svg width="84" height="70" viewBox="0 0 84 70" aria-hidden="true">
+          <circle cx="40" cy="35" r="32" fill="#e0f5f1" />
+          <path
+            d="M17 20h44v30H37L26 59v-9h-9Z"
+            fill="#fff"
+            stroke="#12344d"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M26 30h25m-25 9h15"
+            stroke="#8396a6"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          />
+          <circle cx="61" cy="20" r="11" fill="#2c5cc5" />
+          <path d="M61 15v10m-5-5h10" stroke="white" stroke-width="2" />
+          <circle cx="12" cy="13" r="3" fill="#ffae4d" />
+        </svg>
+        <h3>Sin notas en esta captura</h3>
+        <small>Haz clic en un elemento o arrastra para marcar una zona.</small>
+      </div>
     </aside>
   </main>
   <dialog>

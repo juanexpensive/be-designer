@@ -1,1 +1,1 @@
-Tablero de trabajo en tres columnas. La captura ocupa el centro sobre gris neutro. Laterales blancos con divisores finos, texto de sistema y controles compactos. Azul para seleccion y acciones, pines numerados con borde blanco. Tema oscuro equivalente.
+Tablero en tres columnas inspirado en Crayons. Texto y accion principal en azul marino #12344d, seleccion y pines en #2c5cc5, lienzo gris #f5f7f9. Tipografia del sistema, controles de 34 px con radio de 4 px. La captura ocupa el centro y las notas muestran el color muestreado. Tema oscuro equivalente.

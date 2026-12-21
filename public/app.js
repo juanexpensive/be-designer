@@ -94,11 +94,14 @@ function filter() {
       (s) => !$("filter").selectedIndex || s.variant === $("filter").value,
     )
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  $("total").textContent = new Set(rows.map((s) => s.name)).size;
   show(rows[0]);
 }
 async function show(s) {
   const ticket = ++sequence;
   screen = s;
+  $("name").textContent = s.name;
+  $("size").textContent = s.width + " \u00d7 " + s.height + " px";
   boxes = null;
   last = selected = drag = null;
   zoom = 0;
@@ -115,7 +118,8 @@ async function show(s) {
         button(
           row.variant + (row.part > 1 ? " / " + row.part : ""),
           () => show(row),
-          row === s ? "active" : "",
+          (row === s ? "active " : "") +
+            (row.variant.includes("oscuro") ? "night" : ""),
         ),
       );
   }
@@ -222,7 +226,8 @@ function draw() {
         status.onchange = () =>
           save(r, { kind: "edit", id: n.id, status: status.value });
         item.append(
-          node("b", (before ? "Antes / " : "") + n.id + "  " + n.type),
+          node("span", n.id, "number" + (before ? " old" : "")),
+          node("b", (before ? "Antes / " : "") + n.type),
           node("p", n.text),
           node(
             "small",
@@ -235,6 +240,9 @@ function draw() {
           ),
           status,
         );
+        const swatch = node("i");
+        swatch.style.backgroundColor = n.sample;
+        item.querySelector("small").prepend(swatch);
         if (n.agent_reply) item.append(node("p", n.agent_reply));
         for (const [title, fn] of [
           ["Editar", () => edit(r, n)],
@@ -261,10 +269,7 @@ function draw() {
     }
   }
   $("count").textContent = count;
-  if (!count)
-    $("notes").append(
-      node("small", "Haz clic en la captura o arrastra para marcar una zona."),
-    );
+  $("empty").hidden = count > 0;
 }
 function focusNote(item, pin, r, n) {
   selected = { r, n };

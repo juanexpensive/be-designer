@@ -21,6 +21,7 @@ export const useSafeAreaInsets = () => ({
 });
 export const useFocusEffect = (fn) => React.useEffect(fn, [fn]);
 export function noop() {}
+export const usePreventRemove = noop;
 export const setStatusBarStyle = noop,
   saveClosure = noop,
   queueClosure = noop,
@@ -33,39 +34,97 @@ export const getClosure = async () => null,
   getItemAsync = getClosure,
   deleteItemAsync = noop,
   setItemAsync = noop;
+export const documentDirectory = "file:///demo/",
+  makeDirectoryAsync = async () => {},
+  writeAsStringAsync = makeDirectoryAsync,
+  deleteAsync = makeDirectoryAsync,
+  getContentUriAsync = async (uri) => uri,
+  startActivityAsync = makeDirectoryAsync;
 export const listPendingIncidents = async () => [],
   takeExpiringDocumentsBanner = listPendingIncidents;
 export const network = {
   fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+  addEventListener: () => noop,
 };
 export class ApiError extends Error {}
 const page = async () => ({ items: [], nextBeforeId: null, nextCursor: null });
-export const api = { notifications: page },
-  internalApi = { machines: page, bases: page, workTypes: async () => ({ items: [
-    { codigo: "001", descripcion: "AYUDA A MANTENIMIENTO Y REPARACIONES" },
-    { codigo: "002", descripcion: "MOVILIZACION DE MAQUINARIA" },
-    { codigo: "003", descripcion: "CARGA DE CONTRAPESAS" },
-    { codigo: "004", descripcion: "SERVICIOS FURGONETA" },
-    { codigo: "005", descripcion: "ESTUDIO TRABAJOS" },
-    { codigo: "006", descripcion: "ASUNTOS LABORALES" },
-    { codigo: "007", descripcion: "LAVADO MAQUINA" },
-    { codigo: "008", descripcion: "ENGRASE MAQUINA" },
-    { codigo: "009", descripcion: "PREPARACION UTILES" },
-    { codigo: "010", descripcion: "AUXILIO MAQUINARIA" },
-    { codigo: "011", descripcion: "ITV" },
-    { codigo: "012", descripcion: "TAREAS ADMINISTRATIVAS" },
-    { codigo: "999", descripcion: "" },
-  ], nextBeforeId: null, nextCursor: null }) };
 const date = new Date();
+const today = [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, "0"),
+  String(date.getDate()).padStart(2, "0"),
+].join("-");
+const notice = {
+  id: 1,
+  tipo: "OT",
+  referencia: "DEMO-104",
+  linea: 10000,
+  titulo: "Nueva OT asignada",
+  cuerpo:
+    "Tienes asignada la OT DEMO-104 para el " +
+    today.split("-").reverse().join("-") +
+    " a las 08:00. Maquina: M-42. Cliente: Construcciones de ejemplo. Obra: Montaje de estructura. Servicio: Montaje.",
+  fechaCreacion: today + "T07:30:00",
+  leida: false,
+  fechaLectura: null,
+};
+export const api = {
+    notifications: async () => ({ items: [notice], nextBeforeId: null }),
+    notification: async () => notice,
+    markRead: async () => ({ ...notice, leida: true, fechaLectura: date }),
+    commercialWorkOrders: async (token, month) => ({
+      month,
+      truncated: false,
+      items: [
+        order,
+        {
+          ...order,
+          otId: "DEMO-105",
+          horaInicio: "15:00",
+          horaFin: "18:00",
+          estado: "Finalizada",
+          tipoGestionOt: "Telematica",
+        },
+        {
+          ...order,
+          otId: "DEMO-106",
+          fecha: month + "-01T00:00:00",
+          estado: "Pendiente",
+          operario: null,
+          operarioNombre: null,
+        },
+      ].filter((item) => item.fecha.startsWith(month)),
+    }),
+    downloadCommercialSignedReport: async () => "file:///demo/parte.pdf",
+    login: async () => props.session,
+  },
+  internalApi = {
+    machines: page,
+    bases: page,
+    workTypes: async () => ({
+      items: [
+        { codigo: "001", descripcion: "AYUDA A MANTENIMIENTO Y REPARACIONES" },
+        { codigo: "002", descripcion: "MOVILIZACION DE MAQUINARIA" },
+        { codigo: "003", descripcion: "CARGA DE CONTRAPESAS" },
+        { codigo: "004", descripcion: "SERVICIOS FURGONETA" },
+        { codigo: "005", descripcion: "ESTUDIO TRABAJOS" },
+        { codigo: "006", descripcion: "ASUNTOS LABORALES" },
+        { codigo: "007", descripcion: "LAVADO MAQUINA" },
+        { codigo: "008", descripcion: "ENGRASE MAQUINA" },
+        { codigo: "009", descripcion: "PREPARACION UTILES" },
+        { codigo: "010", descripcion: "AUXILIO MAQUINARIA" },
+        { codigo: "011", descripcion: "ITV" },
+        { codigo: "012", descripcion: "TAREAS ADMINISTRATIVAS" },
+        { codigo: "999", descripcion: "" },
+      ],
+      nextBeforeId: null,
+      nextCursor: null,
+    }),
+  };
 const order = {
   otId: "DEMO-104",
   numeroLinea: 10000,
-  fecha:
-    [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, "0"),
-      String(date.getDate()).padStart(2, "0"),
-    ].join("-") + "T00:00:00",
+  fecha: today + "T00:00:00",
   servicioId: null,
   obra: "OB-012",
   obraNombre: "Montaje de estructura",
@@ -75,7 +134,44 @@ const order = {
   estado: "Abierta",
   horaInicio: "08:00",
   horaFin: "17:00",
+  servicioNombre: "Montaje",
+  pedidoVenta: "PV-2201",
+  responsableComercialObra: "C-01",
+  responsableComercialObraNombre: "Comercial de ejemplo",
+  operario: "001",
+  operarioNombre: "Operario de ejemplo",
+  proveedor: null,
+  proveedorNombre: null,
+  pedidoCompra: null,
+  observaciones: null,
+  tipoGestionOt: "Estandar",
+  incidencia: false,
+  incidenciaMotivo: null,
+  fechaActualizacion: null,
 };
+const record = (id, fechaTransporte, destino) => ({
+  id,
+  conductor: "Demo",
+  fechaTransporte,
+  origen: "Base de ejemplo",
+  destino,
+  naturaleza: "Grua movil",
+  url: "https://example.invalid/deca/" + id,
+  transportista: "Transportes de ejemplo",
+  matricula: "1234ABC",
+  remolque: null,
+  pesoTransportado: 12000,
+});
+export const fetchRecords = async () => ({
+    records: [
+      record("D-1", today, "Montaje de estructura"),
+      record("D-2", today, "Nave industrial"),
+    ],
+    from: today,
+    to: today,
+    syncedAt: date.toISOString(),
+  }),
+  sendDeca = async () => {};
 export const cachedWorkOrders = async () => [
     order,
     { ...order, otId: "DEMO-105", horaInicio: "17:30", horaFin: "18:30" },
@@ -99,9 +195,11 @@ export const props = {
     company: { id: "demo", code: "RAIDESA", name: "RAIDESA" },
   },
   navigation: { navigate: noop, goBack: noop, setOptions: noop },
-  route: { params: { workOrder: order } },
+  route: { params: { workOrder: order, id: 1 } },
   onLogout: noop,
   onPasswordChanged: noop,
+  onExpired: async () => {},
+  onLogin: async () => {},
 };
 export const randomUUID = () => "demo",
   readAsStringAsync = noop,

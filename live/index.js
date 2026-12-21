@@ -15,9 +15,16 @@ const names = {
   PendingOperations: "Env\u00edos pendientes",
   MachineIncident: "Avisar de una incidencia",
   InternalWorkOrder: "Crear OT interna",
+  Detail: "Detalle de aviso",
+  CommercialHome: "Inicio comercial",
+  CommercialWorkOrderDetail: "Detalle de OT comercial",
+  Deca: "DECA",
+  Login: "Entrar",
 };
+const known = Object.keys(names);
+const order = (id) => (known.includes(id) ? known.indexOf(id) : known.length);
 const mock =
-  /^(?:@expo\/vector-icons|@react-navigation\/native|react-native-safe-area-context|react-native-signature-canvas|react-native-date-picker|expo-(?:crypto|secure-store|image-picker|file-system\/legacy|status-bar)|\.\.?\/(?:api|closureStore|incidentStore|workOrderStore|expiringDocumentsStore|closurePhotos|internalWorkOrders))$/;
+  /^(?:@expo\/vector-icons|@react-navigation\/native|react-native-safe-area-context|react-native-signature-canvas|react-native-date-picker|expo-(?:crypto|secure-store|image-picker|file-system\/legacy|status-bar|intent-launcher)|react-native-qrcode-svg|\.\.?\/(?:api|deca\/api|closureStore|incidentStore|workOrderStore|expiringDocumentsStore|closurePhotos|internalWorkOrders))$/;
 export async function connect(repo, o, base) {
   const root = fs.realpathSync(repo);
   const teseo =
@@ -34,11 +41,16 @@ export async function connect(repo, o, base) {
     throw Error("La vista debe estar dentro del repositorio");
   if (!teseo && !o.entry) throw Error("Indica --entry ruta/al/componente.tsx");
   const views = teseo
-    ? Object.entries(names).map(([id, name]) => ({
-        name,
-        file: "mobile/src/screens/" + id + "Screen.tsx",
-        symbol: id + "Screen",
-      }))
+    ? fs
+        .readdirSync(path.join(root, "mobile/src/screens"))
+        .map((f) => f.match(/^(\w+)Screen\.tsx$/)?.[1])
+        .filter(Boolean)
+        .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+        .map((id) => ({
+          name: names[id] || id,
+          file: "mobile/src/screens/" + id + "Screen.tsx",
+          symbol: id + "Screen",
+        }))
     : [
         {
           name: o.name || path.basename(o.entry),

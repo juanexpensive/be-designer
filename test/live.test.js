@@ -86,13 +86,16 @@ test(
   },
 );
 test(
-  "Teseo local con nueve pantallas, tema, escala, origen y recorte",
+  "Teseo local con todas sus pantallas, tema, escala, origen y recorte",
   { skip: !repo, timeout: 120000 },
   async (t) => {
     const { p, frame, cwd, errors } = await start(t, true);
+    const screens = fs
+      .readdirSync(repo + "/mobile/src/screens")
+      .filter((f) => f.endsWith("Screen.tsx")).length;
     const rows = p.locator("nav button");
-    assert.equal(await rows.count(), 36);
-    for (let i = 0; i < 36; i++) {
+    assert.equal(await rows.count(), screens * 4);
+    for (let i = 0; i < screens * 4; i++) {
       await rows.nth(i).click();
       await p.waitForFunction(() =>
         document.querySelector("footer").innerText.includes("mobile/src/"),
@@ -138,9 +141,9 @@ test(
     const last = await p.innerText("#name");
     await p.selectOption("#filter", { index: 1 });
     assert.equal(await p.innerText("#name"), last);
-    assert.equal(await rows.count(), 9);
+    assert.equal(await rows.count(), screens);
     await p.goBack();
-    assert.equal(await rows.count(), 36);
+    assert.equal(await rows.count(), screens * 4);
     assert.equal(await p.innerText("#name"), last);
     assert.deepEqual(errors, []);
   },

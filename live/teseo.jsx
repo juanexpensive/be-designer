@@ -42,11 +42,19 @@ export class ApiError extends Error {}
 const page = async () => ({ items: [], nextBeforeId: null, nextCursor: null });
 export const api = { notifications: page },
   internalApi = { machines: page, bases: page, workTypes: async () => ({ items: [
-    { codigo: "TALLER", descripcion: "Trabajo en taller" },
-    { codigo: "LIMPIEZA", descripcion: "Limpieza de maquinaria" },
-    { codigo: "REVISION", descripcion: "Revisión de seguridad" },
-    { codigo: "TRASLADO", descripcion: "Traslado de equipo" },
-    { codigo: "FORMACION", descripcion: "Formación interna" },
+    { codigo: "001", descripcion: "AYUDA A MANTENIMIENTO Y REPARACIONES" },
+    { codigo: "002", descripcion: "MOVILIZACION DE MAQUINARIA" },
+    { codigo: "003", descripcion: "CARGA DE CONTRAPESAS" },
+    { codigo: "004", descripcion: "SERVICIOS FURGONETA" },
+    { codigo: "005", descripcion: "ESTUDIO TRABAJOS" },
+    { codigo: "006", descripcion: "ASUNTOS LABORALES" },
+    { codigo: "007", descripcion: "LAVADO MAQUINA" },
+    { codigo: "008", descripcion: "ENGRASE MAQUINA" },
+    { codigo: "009", descripcion: "PREPARACION UTILES" },
+    { codigo: "010", descripcion: "AUXILIO MAQUINARIA" },
+    { codigo: "011", descripcion: "ITV" },
+    { codigo: "012", descripcion: "TAREAS ADMINISTRATIVAS" },
+    { codigo: "999", descripcion: "" },
   ], nextBeforeId: null, nextCursor: null }) };
 const date = new Date();
 const order = {

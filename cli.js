@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { android } from "./android.js";
-const {
+let {
   values: o,
   positionals: [cmd, source, url],
 } = parseArgs({
@@ -13,6 +13,8 @@ const {
     [
       "entry",
       "component",
+      "repo",
+      "url",
       "serial",
       "adb",
       "name",
@@ -48,7 +50,7 @@ const slug = (s) =>
 async function main() {
   if (!cmd || cmd === "help")
     return console.log(
-      "ui-review live <repo> [--entry archivo], capture android|web, import <carpeta>, open, export",
+      "ui-review studio [carpeta], live <repo> [--entry archivo], web <carpeta> [--url], capture android|web, import <carpeta>, open, export",
     );
   fs.mkdirSync(dir, { recursive: true });
   const ignore = ".gitignore";
@@ -71,9 +73,17 @@ async function main() {
       .filter((id) => fs.existsSync(dir + id + "/round.json"))
       .map((id) => read(dir + id + "/round.json"))
       .sort((a, b) => b.date.localeCompare(a.date));
-  if (cmd === "live") {
+  if (cmd === "studio")
+    cmd =
+      o.entry ||
+      fs.existsSync(
+        path.join(source || ".", "mobile/src/screens/HomeScreen.tsx"),
+      )
+        ? "live"
+        : "web";
+  if (cmd === "live" || cmd === "web") {
     const live = await (
-      await import("./live/index.js")
+      await import(cmd === "web" ? "./live/web.js" : "./live/index.js")
     ).connect(source || ".", o, root + "/live/");
     return (await import("./server.js")).start(
       cmd,

@@ -48,8 +48,8 @@ async function annotate(p, element, cwd, match) {
   await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
   await p.waitForSelector("dialog[open]");
   assert.match(await p.innerText("#source"), match);
-  await p.fill("textarea", "Nota de prueba local");
-  await p.click("form .primary");
+  await p.fill("#text", "Nota de prueba local");
+  await p.click("#note-form .primary");
   await p.waitForSelector("article .location");
   const base = cwd + "/.ui-review/live/";
   assert.match(fs.readFileSync(base + "notes.md", "utf8"), match);

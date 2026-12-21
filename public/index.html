@@ -30,6 +30,11 @@
         <rect x="8" y="8" width="13" height="13" rx="2" />
         <path d="M15 5V3H3v12h2" /></svg
       >Copiar como prompt</button
+    ><button id="commit" title="Commit y push">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.5" />
+        <path d="M3 12h5.5m7 0H21" /></svg
+      >Commit</button
     ><button id="done" class="primary">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m4 12 5 5L20 6" /></svg
@@ -41,6 +46,10 @@
       <h2>Pantallas <span id="total"></span></h2>
       <select id="filter" aria-label="Variante"></select>
       <nav aria-label="Pantallas y variantes"></nav>
+      <details id="layers-box" open hidden>
+        <summary>Capas <span id="layer-count"></span></summary>
+        <div id="layers"></div>
+      </details>
     </aside>
     <section>
       <div class="bar">
@@ -50,7 +59,8 @@
           <option>Elemento</option>
           <option>Punto</option>
           <option>Rect&aacute;ngulo</option>
-          <option>Usar la app</option></select
+          <option>Usar la app</option>
+          <option>Estilo</option></select
         ><span id="live" hidden>En vivo</span
         ><select id="compare" aria-label="Comparar">
           <option>Actual</option>
@@ -75,36 +85,108 @@
       </div>
       <footer id="info"></footer>
     </section>
-    <aside>
-      <h2>Notas <span id="count"></span></h2>
-      <div id="notes"></div>
-      <div id="empty" hidden>
-        <svg width="84" height="70" viewBox="0 0 84 70" aria-hidden="true">
-          <circle cx="40" cy="35" r="32" fill="#e0f5f1" />
-          <path
-            d="M17 20h44v30H37L26 59v-9h-9Z"
-            fill="#fff"
-            stroke="#12344d"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M26 30h25m-25 9h15"
-            stroke="#8396a6"
-            stroke-width="2.5"
-            stroke-linecap="round"
-          />
-          <circle cx="61" cy="20" r="11" fill="#2c5cc5" />
-          <path d="M61 15v10m-5-5h10" stroke="white" stroke-width="2" />
-          <circle cx="12" cy="13" r="3" fill="#ffae4d" />
-        </svg>
-        <h3>Sin notas en esta captura</h3>
-        <small>Haz clic en un elemento o arrastra para marcar una zona.</small>
+    <aside id="side">
+      <div class="tabs" role="tablist" aria-label="Panel">
+        <button
+          role="tab"
+          id="tab-notes"
+          aria-controls="panel-notes"
+          aria-selected="true"
+        >
+          Notas <span id="count"></span></button
+        ><button
+          role="tab"
+          id="tab-style"
+          aria-controls="panel-style"
+          aria-selected="false"
+        >
+          Estilo</button
+        ><button
+          role="tab"
+          id="tab-agent"
+          aria-controls="panel-agent"
+          aria-selected="false"
+        >
+          Agente <span id="busy" hidden></span>
+        </button>
+      </div>
+      <div id="panel-notes" role="tabpanel" aria-labelledby="tab-notes">
+        <div id="notes"></div>
+        <div id="empty" hidden>
+          <svg width="84" height="70" viewBox="0 0 84 70" aria-hidden="true">
+            <circle cx="40" cy="35" r="32" fill="#e0f5f1" />
+            <path
+              d="M17 20h44v30H37L26 59v-9h-9Z"
+              fill="#fff"
+              stroke="#12344d"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M26 30h25m-25 9h15"
+              stroke="#8396a6"
+              stroke-width="2.5"
+              stroke-linecap="round"
+            />
+            <circle cx="61" cy="20" r="11" fill="#2c5cc5" />
+            <path d="M61 15v10m-5-5h10" stroke="white" stroke-width="2" />
+            <circle cx="12" cy="13" r="3" fill="#ffae4d" />
+          </svg>
+          <h3>Sin notas en esta captura</h3>
+          <small
+            >Haz clic en un elemento o arrastra para marcar una zona.</small
+          >
+        </div>
+      </div>
+      <div id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
+        <p id="style-empty">
+          Elige la herramienta Estilo y pulsa un elemento de la vista en vivo
+          para cambiar sus colores, medidas o texto.
+        </p>
+        <div id="inspector" hidden>
+          <small id="style-target" class="location"></small>
+          <div id="fields"></div>
+          <div class="bar">
+            <button type="button" id="style-reset">Quitar cambios</button
+            ><button type="button" class="primary" id="style-apply">
+              Aplicar al c&oacute;digo
+            </button>
+          </div>
+        </div>
+      </div>
+      <div id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" hidden>
+        <div id="log" aria-live="polite"></div>
+        <form id="composer">
+          <div id="target" hidden>
+            <small></small
+            ><button type="button" aria-label="Quitar elemento">&times;</button>
+          </div>
+          <textarea
+            id="prompt"
+            rows="3"
+            aria-label="Peticion al agente"
+            placeholder="&iquest;Qu&eacute; quieres cambiar en el c&oacute;digo?"
+          ></textarea>
+          <div class="bar">
+            <select id="agent" aria-label="Agente">
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option></select
+            ><span class="space"></span
+            ><button class="primary" id="send">Enviar</button>
+          </div>
+        </form>
+        <div class="bar tools">
+          <button type="button" id="pending">Aplicar pendientes</button
+          ><button type="button" id="undo" disabled>Deshacer</button
+          ><button type="button" id="reset" title="Nueva conversaci&oacute;n">
+            Nueva
+          </button>
+        </div>
       </div>
     </aside>
   </main>
-  <dialog aria-labelledby="heading">
-    <form>
+  <dialog id="note" aria-labelledby="heading">
+    <form id="note-form">
       <h2 id="heading"></h2>
       <small id="source"></small>
       <label for="type">Tipo de nota</label
@@ -119,7 +201,25 @@
       <small id="issue" role="alert"></small>
       <div class="bar">
         <button type="button" id="cancel">Cancelar</button
+        ><button id="save-apply">Guardar y aplicar</button
         ><button class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="git" aria-labelledby="git-heading">
+    <form id="git-form">
+      <h2 id="git-heading">Commit</h2>
+      <small id="branch"></small>
+      <ul id="changes"></ul>
+      <label for="message">Mensaje</label
+      ><input id="message" required autocomplete="off" />
+      <label class="check"
+        ><input type="checkbox" id="push" /> Enviar al remoto (push)</label
+      >
+      <small id="git-issue" role="alert"></small>
+      <div class="bar">
+        <button type="button" id="git-cancel">Cancelar</button
+        ><button class="primary" id="git-save">Hacer commit</button>
       </div>
     </form>
   </dialog>

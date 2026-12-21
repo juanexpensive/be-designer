@@ -40,6 +40,23 @@ $env:UI_REVIEW_TESEO = 'C:/proyectos/teseo'
 npm.cmd test
 ```
 
+## Apps web en vivo
+
+```sh
+ui-review studio ../mi-app
+ui-review web ../mi-app --url http://localhost:3000 --width 1280 --height 800
+```
+
+`studio` elige solo: Teseo o `--entry` abren la vista React Native y el resto abre la app web. Sin `--url` se ejecuta el script `dev` (o `start`) con el gestor de paquetes del proyecto y se espera a que imprima su dirección local. El tablero carga la app a través de un proxy en otro puerto de 127.0.0.1. El proxy añade el puente de UI Review a cada página HTML, quita las cabeceras que impiden mostrarla en un marco y reenvía los websockets de recarga en caliente. Las páginas de Next (`app/` y `pages/`) aparecen en la lista izquierda. Con Usar la app puedes navegar y la nota guarda la URL actual. En apps React el elemento indica la etiqueta, el componente que la pinta y, en desarrollo, el archivo y la línea aproximados. El recorte de la nota se hace abriendo esa URL en Chromium sin sesión, así que puede diferir si la pantalla depende de un inicio de sesión o del estado.
+
+## Agente, estilo, capas y commit
+
+- **Agente**: la pestaña Agente lanza Claude Code o Codex en la carpeta del proyecto con tu sesión ya iniciada (suscripción, no API). Claude se arranca sin servidores MCP y solo con herramientas de lectura y edición, sin consola. Codex usa su sandbox `workspace-write`. Se ven el plan, los pasos y la respuesta. La conversación continúa hasta pulsar Nueva. Guardar y aplicar en una nota y Aplicar pendientes envían las notas con su archivo, línea y recorte.
+- **Deshacer**: antes de cada ejecución se guarda una copia de los archivos con cambios sin confirmar. Deshacer restaura solo lo que cambió el agente en la última ejecución y no toca archivos que hayas editado después.
+- **Estilo**: con la herramienta Estilo, al pulsar un elemento se muestran su texto, colores, letra, relleno, margen, radio, hueco y medidas. Los cambios se ven al momento en la vista. Aplicar al código pide al agente que los traslade con los estilos o tokens del proyecto.
+- **Capas**: la columna izquierda muestra el árbol de componentes de la vista. Al pasar por encima se resalta y al pulsar se crea una nota, o se selecciona en Estilo.
+- **Commit**: el botón de la cabecera lista los archivos cambiados, hace commit de todo con tu mensaje y, si lo marcas, hace push (`-u origin HEAD` si la rama no tiene remoto). Git no pide credenciales: si faltan, muestra su error.
+
 ## Uso desde la raíz de cualquier proyecto
 
 ```sh

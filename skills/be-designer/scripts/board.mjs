@@ -29,7 +29,7 @@ function repository() {
     return process.cwd();
   }
 }
-async function check(session, live) {
+async function check(session, live, web = false) {
   if (
     !session ||
     !/^http:\/\/127\.0\.0\.1:\d+$/.test(session.origin) ||
@@ -42,18 +42,22 @@ async function check(session, live) {
       redirect: "error",
     });
     const data = await response.json();
-    if (data.instance === session.instance && !!data.rounds[0]?.live === live)
+    if (
+      data.instance === session.instance &&
+      !!data.rounds[0]?.live === live &&
+      !!data.rounds[0]?.web === web
+    )
       return data.rounds;
   } catch {}
 }
-async function start(cwd, args, live) {
+async function start(cwd, args, live, web) {
   const state = path.join(
     cwd,
     ".ui-review",
     live ? "live-server.json" : "capture-server.json",
   );
   const current = read(state);
-  const available = await check(current, live);
+  const available = await check(current, live, web);
   if (available)
     return {
       url: current.origin,
@@ -77,14 +81,14 @@ async function start(cwd, args, live) {
   fs.closeSync(fd);
   try {
     const session = await Promise.race([
-      once(child, "message", { signal: AbortSignal.timeout(45000) }).then(
-        ([data]) => data,
-      ),
+      once(child, "message", {
+        signal: AbortSignal.timeout(web ? 120000 : 45000),
+      }).then(([data]) => data),
       once(child, "exit").then(() => {
         throw Error("Fallo al iniciar. Consulta " + log);
       }),
     ]);
-    const rounds = await check(session, live);
+    const rounds = await check(session, live, web);
     if (!rounds) throw Error("No se pudo validar el tablero. Consulta " + log);
     session.pid = child.pid;
     fs.writeFileSync(state, JSON.stringify(session));
@@ -280,6 +284,8 @@ async function main() {
       round: { type: "string" },
       screen: { type: "string" },
       captures: { type: "boolean" },
+      web: { type: "boolean" },
+      url: { type: "string" },
       all: { type: "boolean" },
       json: { type: "boolean" },
     },
@@ -362,10 +368,16 @@ async function main() {
   } else {
     fs.mkdirSync(cwd, { recursive: true });
     if (action === "start") {
-      const live = !o.captures && !!(entry || teseo);
+      const scripts = read(path.join(root, "package.json"))?.scripts || {};
+      const web =
+        !o.captures &&
+        (!!o.web ||
+          !!o.url ||
+          (!entry && !teseo && !!(scripts.dev || scripts.start)));
+      const live = web || (!o.captures && !!(entry || teseo));
       if (!live && !directories(path.join(cwd, ".ui-review/rounds")).length)
         throw Error(
-          "Sin vista ni capturas. Usa --entry, capture web, capture android o import. Carpeta: " +
+          "Sin vista ni capturas. Usa --entry, --web, capture web, capture android o import. Carpeta: " +
             cwd,
         );
       fs.mkdirSync(path.join(cwd, ".ui-review"), { recursive: true });
@@ -382,10 +394,19 @@ async function main() {
         );
       Object.assign(
         result,
-        { mode: live ? "live" : "captures" },
-        await start(cwd, live ? ["live", root, ...args] : ["open"], live),
+        { mode: web ? "web" : live ? "live" : "captures" },
+        await start(
+          cwd,
+          web
+            ? ["web", root, ...(o.url ? ["--url", o.url] : [])]
+            : live
+              ? ["live", root, ...args]
+              : ["open", "--repo", root],
+          live,
+          web,
+        ),
       );
-      if (live && entry && !teseo) {
+      if (live && !web && entry && !teseo) {
         fs.mkdirSync(project, { recursive: true });
         fs.writeFileSync(saved, JSON.stringify({ entry, component }));
       }

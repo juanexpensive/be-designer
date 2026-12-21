@@ -88,8 +88,8 @@ test(
         await p.mouse.move(a + 80, c + 45);
         await p.mouse.up();
       } else await p.mouse.click(a, c);
-      await p.fill("textarea", text);
-      await p.click("form .primary");
+      await p.fill("#text", text);
+      await p.click("#note-form .primary");
       await p.waitForSelector("dialog", { state: "hidden" });
       assert.equal(await p.locator(".pin").count(), num);
     }
@@ -157,8 +157,8 @@ test(
       () => document.querySelector("article p").textContent === "Zona",
     );
     await p.locator("article").first().getByText("Editar").click();
-    await p.fill("textarea", "123");
-    await p.click("form .primary");
+    await p.fill("#text", "123");
+    await p.click("#note-form .primary");
     await p.waitForSelector('article p:text("123")');
     p.once("dialog", (d) => d.accept());
     await p.locator("article").first().getByText("Borrar").click();

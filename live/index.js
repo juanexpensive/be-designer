@@ -140,6 +140,7 @@ export async function connect(repo, o, base) {
       jsxDev: true,
       jsxImportSource: "review",
       minifyWhitespace: true,
+      keepNames: true,
       define: { "process.env.NODE_ENV": '"production"', __DEV__: "false" },
       loader: {
         ".png": "dataurl",
@@ -239,6 +240,7 @@ export async function connect(repo, o, base) {
     );
   }
   return {
+    root,
     round,
     html,
     async revision() {

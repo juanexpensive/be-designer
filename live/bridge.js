@@ -1,0 +1,192 @@
+export const properties = [
+  "color",
+  "backgroundColor",
+  "fontSize",
+  "fontWeight",
+  "lineHeight",
+  "padding",
+  "margin",
+  "borderRadius",
+  "gap",
+  "width",
+  "height",
+  "opacity",
+];
+const kebab = (p) => p.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+export function bridge({ root, info, origin = "*", limit = 4000 }) {
+  let scroller,
+    elements = [],
+    timer;
+  const edits = new Map();
+  function leaf(el) {
+    return el.childNodes.length === 1 &&
+      el.firstChild.nodeType === Node.TEXT_NODE
+      ? el.firstChild.nodeValue
+      : null;
+  }
+  function reapply() {
+    for (const [el, edit] of edits) {
+      if (!el.isConnected) {
+        edits.delete(el);
+        continue;
+      }
+      for (const [p, value] of Object.entries(edit.style))
+        if (el.style.getPropertyValue(kebab(p)) !== value.applied) {
+          el.style.setProperty(kebab(p), value.next, "important");
+          value.applied = el.style.getPropertyValue(kebab(p));
+        }
+      if (edit.text && leaf(el) !== edit.text.next && leaf(el) !== null)
+        el.firstChild.nodeValue = edit.text.next;
+    }
+  }
+  function measure() {
+    reapply();
+    const occurrences = new Map();
+    const nodes = [],
+      map = new Map();
+    elements = [];
+    scroller =
+      [root, ...root.querySelectorAll("*")].find(
+        (el) =>
+          el.scrollHeight > el.clientHeight + 1 &&
+          ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
+      ) || document.scrollingElement;
+    for (const el of root.querySelectorAll("*")) {
+      if (nodes.length >= limit) break;
+      const rect = el.getBoundingClientRect();
+      if (
+        !rect.width ||
+        !rect.height ||
+        !el.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+        }) ||
+        (el instanceof SVGElement && el.tagName !== "svg")
+      )
+        continue;
+      const found = info(el);
+      if (!found) continue;
+      let ancestor = el.parentElement;
+      while (ancestor && !map.has(ancestor)) ancestor = ancestor.parentElement;
+      const text = (
+        el.getAttribute("aria-label") ||
+        el.innerText ||
+        el.placeholder ||
+        ""
+      )
+        .trim()
+        .slice(0, 120);
+      const key = JSON.stringify([found.source, found.selector, text]);
+      const occurrence = occurrences.get(key) || 0;
+      occurrences.set(key, occurrence + 1);
+      map.set(el, nodes.length);
+      elements.push(el);
+      nodes.push({
+        occurrence,
+        text,
+        ...found,
+        role: el.getAttribute("role") || found.role,
+        parent: map.get(ancestor) ?? null,
+        bounds: {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        },
+      });
+    }
+    window.reviewTree = nodes;
+    window.reviewOffset = scroller.scrollTop;
+    parent.postMessage(
+      { nodes, offset: scroller.scrollTop, href: location.href },
+      origin,
+    );
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      await document.fonts.ready;
+      measure();
+    }, 60);
+  }
+  function inspect(index) {
+    const el = elements[index];
+    if (!el) return;
+    const computed = getComputedStyle(el);
+    const edit = edits.get(el);
+    parent.postMessage(
+      {
+        inspected: {
+          index,
+          style: Object.fromEntries(
+            properties.map((p) => [
+              p,
+              edit?.style[p]?.next ?? computed.getPropertyValue(kebab(p)),
+            ]),
+          ),
+          original: Object.fromEntries(
+            properties.map((p) => [
+              p,
+              edit?.style[p]?.before ?? computed.getPropertyValue(kebab(p)),
+            ]),
+          ),
+          text: edit?.text?.next ?? leaf(el),
+          originalText: edit?.text?.before ?? leaf(el),
+        },
+      },
+      origin,
+    );
+  }
+  function apply({ index, property, value }) {
+    const el = elements[index];
+    if (!el) return;
+    const edit = edits.get(el) || { style: {} };
+    edits.set(el, edit);
+    if (property === "text") {
+      if (leaf(el) === null) return;
+      edit.text ??= { before: leaf(el) };
+      edit.text.next = String(value);
+    } else if (properties.includes(property)) {
+      edit.style[property] ??= {
+        before: getComputedStyle(el).getPropertyValue(kebab(property)),
+      };
+      edit.style[property].next = String(value);
+      edit.style[property].applied = undefined;
+    }
+    schedule();
+  }
+  function reset() {
+    for (const [el, edit] of edits) {
+      for (const p of Object.keys(edit.style))
+        el.style.removeProperty(kebab(p));
+      if (edit.text && leaf(el) !== null)
+        el.firstChild.nodeValue = edit.text.before;
+    }
+    edits.clear();
+    schedule();
+  }
+  new MutationObserver(schedule).observe(root, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  addEventListener("scroll", schedule, true);
+  addEventListener("resize", schedule);
+  addEventListener("message", (e) => {
+    if (e.source !== parent || (origin !== "*" && e.origin !== origin)) return;
+    const d = e.data || {};
+    if (Number.isFinite(d.offset) && scroller) {
+      scroller.scrollTop = d.offset;
+      schedule();
+    }
+    if (Number.isInteger(d.inspect)) inspect(d.inspect);
+    if (d.edit) apply(d.edit);
+    if (d.reset) reset();
+  });
+  window.scrollPreview = (y) => {
+    scroller.scrollTop = y;
+    measure();
+  };
+  schedule();
+}

@@ -10,11 +10,11 @@ Lanzador: `scripts/board.mjs` junto a este SKILL.md (Node >= 22, usar el enlace 
 ## Abrir o preparar
 
 1. Resuelve la carpeta del proyecto (para Teseo, la raiz con `mobile/package.json` `teseo-mobile`).
-2. Ejecuta `node "<ruta>/scripts/board.mjs" start "<proyecto>"` (opcional `--entry`, `--component`, `--captures`). Detecta Teseo, la ultima entrada o `Preview.tsx`/`.jsx`.
+2. Ejecuta `node "<ruta>/scripts/board.mjs" start "<proyecto>"` (opcional `--entry`, `--component`, `--captures`, `--web`, `--url <url>`). Detecta Teseo, la ultima entrada o `Preview.tsx`/`.jsx`; si no hay y el `package.json` tiene `dev` o `start`, abre la app web en vivo (arranca el script o usa `--url` si ya esta en marcha).
 3. Si no hay entrada util:
    - React / RN web: usa o crea un envoltorio aislado con datos simulados en una carpeta ignorada. No arranques el backend real.
    - Web o Android: usa `board.mjs where "<proyecto>" --captures` y desde ese workspace `node "<cli>" capture web <url>` / `capture android --serial <serial>` / `import "<carpeta>" --round <ronda>`, luego `start "<proyecto>" --captures`. No envies credenciales ni formularios.
-4. Devuelve JSON con `url` y `mode`. Comprueba que carga sin matar otros servidores ni robar foco. Entrega el enlace y aclara si es en vivo o capturas. Si solo pidio abrir, termina aqui.
+4. Devuelve JSON con `url` y `mode` (`live`, `web` o `captures`). El tablero trae su propio agente (pestana Agente: Claude Code o Codex, Deshacer, Commit), estilos en vivo y capas; mencionalo si el usuario quiere aplicar cambios sin volver al chat. Comprueba que carga sin matar otros servidores ni robar foco. Entrega el enlace y aclara si es en vivo o capturas. Si solo pidio abrir, termina aqui.
 
 ## Leer o aplicar notas
 

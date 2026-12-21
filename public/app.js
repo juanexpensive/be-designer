@@ -14,7 +14,7 @@ const types = [
   "Cambiar a\u2026",
   "Pregunta",
 ];
-const dialog = document.querySelector("dialog"),
+const dialog = $("note"),
   viewer = $("viewer"),
   canvas = $("canvas"),
   mode = $("mode"),
@@ -73,11 +73,36 @@ function failed() {
   $("notice").append(button("Recargar", () => location.reload()));
   $("info").textContent = "";
 }
-const { project, rounds } = await request("/rounds").catch(() => {
+const { project, rounds, folder } = await request("/rounds").catch(() => {
   failed();
   return { project: "", rounds: [] };
 });
+const clip = (value, max) =>
+  String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+function describe(el) {
+  if (!el) return "";
+  const s = el.source;
+  return [
+    s ? s.component + " en " + s.file + ":" + s.line : el.role || el.class,
+    (el.text || el.description) &&
+      '"' + clip(el.text || el.description, 80) + '"',
+    el.selector || el.resourceId,
+    el.trace?.length > 1 &&
+      "dentro de " +
+        el.trace
+          .slice(1, 4)
+          .map((t) => t.component + " (" + t.file + ":" + t.line + ")")
+          .join(" < "),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 let frame,
+  href = {},
+  picked = null,
   version = 0,
   offset = 0,
   restoreOffset = 0;
@@ -96,9 +121,11 @@ window.addEventListener("message", (e) => {
     $("info").textContent = "Revisa el componente en el repositorio.";
     return;
   }
+  if (e.data.inspected) return inspected(e.data.inspected);
   if (!Array.isArray(e.data.nodes)) return;
   boxes = e.data.nodes;
   offset = e.data.offset;
+  if (round.web && e.data.href) href[screen.key] = e.data.href;
   if (restoreOffset && boxes.length) {
     const target = restoreOffset;
     restoreOffset = 0;
@@ -108,15 +135,15 @@ window.addEventListener("message", (e) => {
     const n = notes.find((n) => n.id === Number(pin.textContent));
     if (!n) continue;
     let point = n.point;
-    if (n.element) {
+    if (n.element?.source) {
       const matches = boxes.filter(
         (b) =>
-          b.source.file === n.element.source.file &&
-          b.source.component === n.element.source.component &&
+          b.source?.file === n.element.source.file &&
+          b.source?.component === n.element.source.component &&
           b.text === n.element.text,
       );
       const sameLine = matches.filter(
-        (b) => b.source.line === n.element.source.line,
+        (b) => b.source?.line === n.element.source.line,
       );
       const candidates = sameLine.length ? sameLine : matches;
       const anchor =
@@ -144,17 +171,21 @@ window.addEventListener("message", (e) => {
     } else pin.hidden = Math.abs(Number(pin.dataset.offset) - offset) > 1;
   }
   if (hover && !drag && !dialog.open) hover(false);
+  outline();
+  layers();
   if (boxes.length) notice("");
   if (boxes.length && !hover) hint();
 });
 function mount(fig, z) {
   frame = node("iframe");
   frame.title = screen.name;
-  frame.setAttribute("sandbox", "allow-scripts");
+  if (!round.web) frame.setAttribute("sandbox", "allow-scripts");
   frame.width = screen.width;
   frame.height = screen.height;
   frame.style.transform = "scale(" + z + ")";
-  frame.src = "/view?k=" + screen.key + "&v=" + version;
+  frame.src = round.web
+    ? href[screen.key] || screen.url
+    : "/view?k=" + screen.key + "&v=" + version;
   restoreOffset = offset;
   fig.append(frame);
   fig.onwheel = (e) => {
@@ -187,9 +218,11 @@ $("round").replaceChildren(
   ...rounds.map(
     (r) =>
       new Option(
-        r.live
-          ? "C\u00f3digo local / datos simulados"
-          : r.description + " / " + new Date(r.date).toLocaleString("es"),
+        r.web
+          ? "App web en vivo"
+          : r.live
+            ? "C\u00f3digo local / datos simulados"
+            : r.description + " / " + new Date(r.date).toLocaleString("es"),
         r.id,
       ),
   ),
@@ -256,6 +289,7 @@ async function show(s) {
   $("size").textContent = s.width + " \u00d7 " + s.height + " px";
   boxes = null;
   last = selected = drag = null;
+  pick(null);
   zoom = 0;
   canvas.replaceChildren();
   $("notes").replaceChildren();
@@ -299,11 +333,14 @@ async function show(s) {
   notice("");
   if (round.live) version = tree;
   boxes = round.live ? [] : tree;
+  layerKey = "";
+  layers();
   notes = data.notes;
   older = old?.notes || [];
   mode.options[0].disabled = !round.live && !boxes.length;
   mode.selectedIndex = round.live || boxes.length ? 0 : 1;
   mode.options[3].hidden = mode.options[3].disabled = !round.live;
+  mode.options[4].hidden = mode.options[4].disabled = !round.live;
   canvas.classList.remove("use");
   draw();
   viewer.scrollTo(0, 0);
@@ -322,13 +359,23 @@ function position(el, b) {
     });
 }
 function hint() {
+  if (mode.selectedIndex === 4) {
+    $("info").textContent =
+      "Estilo: pulsa un elemento y cambia sus valores en la pesta\u00f1a Estilo";
+    return;
+  }
   if (canvas.classList.contains("use")) {
     $("info").textContent =
       "Usar la app: pulsa y desliza como en el movil  |  Elemento: volver a las notas";
     return;
   }
   $("info").textContent =
-    (round.live ? screen.file + "  |  " : "") +
+    (round.web
+      ? (href[screen.key] || screen.url).replace(/^https?:\/\/[^/]+/, "") +
+        "  |  "
+      : round.live
+        ? screen.file + "  |  "
+        : "") +
     (compare.selectedIndex ? "Antes (naranja) / Ahora (azul)  |  " : "") +
     (boxes.length ? "Alt: contenedor  |  " : "") +
     "N: nueva nota  |  Flechas: pantalla";
@@ -369,6 +416,7 @@ function draw() {
       });
     if (round.live) {
       boxes = [];
+      pick(null);
       $("info").textContent = "Preparando vista local...";
       mount(fig, z);
     } else fig.append(img(old ? url(prev, prior) : url(round, screen)));
@@ -504,13 +552,15 @@ function focusNote(item, pin, r, n) {
 function bind(fig) {
   const box = node("div", "", "box");
   box.hidden = true;
-  fig.append(box);
+  const mark = node("div", "", "box picked");
+  mark.hidden = true;
+  fig.append(box, mark);
   function hit(e) {
     const rect = fig.getBoundingClientRect();
     const x = Math.floor(((e.clientX - rect.x) * screen.width) / rect.width),
       y = Math.floor(((e.clientY - rect.y) * screen.height) / rect.height);
     let index = null;
-    if (!mode.selectedIndex) {
+    if (!mode.selectedIndex || mode.selectedIndex === 4) {
       for (let i = boxes.length - 1; i >= 0; i--) {
         const b = boxes[i].bounds;
         if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) {
@@ -524,6 +574,7 @@ function bind(fig) {
     let bounds = boxes[index]?.bounds || { x, y, width: 1, height: 1 };
     if (
       drag &&
+      mode.selectedIndex !== 4 &&
       (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 4 ||
         mode.selectedIndex === 2)
     ) {
@@ -574,15 +625,23 @@ function bind(fig) {
   };
   fig.onpointerup = (e) => {
     if (!drag) return;
-    edit(round, hit(e));
+    const target = hit(e);
     drag = null;
+    if (mode.selectedIndex === 4) {
+      if (target.index != null) pick(target.index);
+    } else edit(round, target);
   };
   fig.onpointercancel = () => (drag = null);
 }
 function edit(r, n) {
   if (r.live && !n.id) {
     if (!boxes?.length) return;
-    n = { ...n, version, offset };
+    n = {
+      ...n,
+      version,
+      offset,
+      ...(round.web ? { url: href[screen.key] || screen.url } : {}),
+    };
   }
   $("issue").textContent = "";
   $("source").textContent = locationOf(n.element?.source || n.source);
@@ -598,8 +657,9 @@ async function save(r, data) {
   if (r === round) notes = result.notes;
   else if (r === prev) older = result.notes;
   draw();
+  return result;
 }
-document.querySelector("form").onsubmit = async (e) => {
+$("note-form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("text").value.trim()) {
     $("issue").textContent = "Escribe un comentario antes de guardar.";
@@ -609,13 +669,19 @@ document.querySelector("form").onsubmit = async (e) => {
   const { r, n } = draft;
   e.submitter.disabled = true;
   try {
-    await save(r, {
+    const result = await save(r, {
       ...(n.id ? { id: n.id } : n),
       kind: n.id ? "edit" : "add",
       type: $("type").value,
       text: $("text").value.trim(),
     });
     dialog.close();
+    if (e.submitter.id === "save-apply") {
+      const saved = n.id
+        ? result.notes.find((x) => x.id === n.id)
+        : result.notes.reduce((a, b) => (b.id > a.id ? b : a));
+      ask(notePrompt(r, saved));
+    }
   } catch (error) {
     $("issue").textContent = error.message;
   } finally {
@@ -640,6 +706,8 @@ window.onpopstate = () => {
 };
 mode.onchange = () => {
   canvas.classList.toggle("use", mode.selectedIndex === 3);
+  if (mode.selectedIndex === 4) tab("style");
+  else pick(null);
   hint();
 };
 compare.onchange = () => {
@@ -676,11 +744,363 @@ $("copy").onclick = async () => {
 window.onkeyup = (e) => {
   if (e.key === "Alt" && !dialog.open) hover?.(false);
 };
+const panels = ["notes", "style", "agent"];
+function tab(name) {
+  for (const t of panels) {
+    $("tab-" + t).setAttribute("aria-selected", t === name);
+    $("panel-" + t).hidden = t !== name;
+  }
+}
+for (const t of panels) $("tab-" + t).onclick = () => tab(t);
+function send(message) {
+  frame?.contentWindow?.postMessage(message, "*");
+}
+function outline() {
+  const mark = canvas.querySelector(".picked");
+  if (!mark) return;
+  const b = picked && boxes?.[picked.index];
+  mark.hidden = !b;
+  if (b) position(mark, b.bounds);
+}
+const names = {
+  text: "Texto",
+  color: "Color del texto",
+  backgroundColor: "Fondo",
+  fontSize: "Tama\u00f1o de letra",
+  fontWeight: "Peso",
+  lineHeight: "Interlineado",
+  padding: "Relleno",
+  margin: "Margen",
+  borderRadius: "Radio",
+  gap: "Hueco",
+  width: "Ancho",
+  height: "Alto",
+  opacity: "Opacidad",
+};
+const hex = (value) => {
+  const m = String(value).match(/[\d.]+/g);
+  if (m?.length === 4 && +m[3] === 0) return "#ffffff";
+  return m?.length >= 3
+    ? "#" +
+        m
+          .slice(0, 3)
+          .map((n) => Math.round(+n).toString(16).padStart(2, "0"))
+          .join("")
+    : "#000000";
+};
+function pick(index) {
+  if (picked && index !== picked.index && picked.changed) send({ reset: true });
+  picked = index == null ? null : { index, element: boxes[index] };
+  $("inspector").hidden = !picked;
+  $("style-empty").hidden = !!picked;
+  if (picked) {
+    $("style-target").textContent = describe(picked.element);
+    aim(picked.element);
+    send({ inspect: index });
+    tab("style");
+  }
+  outline();
+}
+function inspected(data) {
+  if (!picked || data.index !== picked.index) return;
+  Object.assign(picked, data);
+  const fields = $("fields");
+  fields.replaceChildren();
+  for (const [key, label] of Object.entries(names)) {
+    const value = key === "text" ? data.text : data.style[key];
+    if (value == null) continue;
+    const id = "f-" + key;
+    const input = Object.assign(node("input"), {
+      id,
+      value,
+      autocomplete: "off",
+    });
+    const row = node("div", "", "field");
+    row.append(Object.assign(node("label", label), { htmlFor: id }), input);
+    const update = (v) => {
+      picked.changed = true;
+      if (key === "text") picked.text = v;
+      else picked.style[key] = v;
+      send({ edit: { index: picked.index, property: key, value: v } });
+    };
+    input.onchange = () => {
+      update(input.value);
+      if (swatch) swatch.value = hex(input.value);
+    };
+    let swatch;
+    if (/color/i.test(key)) {
+      swatch = Object.assign(node("input"), {
+        type: "color",
+        value: hex(value),
+      });
+      swatch.setAttribute("aria-label", label);
+      swatch.oninput = () => {
+        input.value = swatch.value;
+        update(swatch.value);
+      };
+      row.append(swatch);
+    }
+    fields.append(row);
+  }
+}
+$("style-reset").onclick = () => {
+  send({ reset: true });
+  const index = picked?.index;
+  picked = null;
+  if (index != null) pick(index);
+};
+$("style-apply").onclick = () => {
+  if (!picked?.style) return;
+  const lines = Object.keys(picked.style)
+    .filter((k) => picked.style[k] !== picked.original[k])
+    .map(
+      (k) => "- " + k + ": " + picked.original[k] + " -> " + picked.style[k],
+    );
+  if (picked.text !== picked.originalText)
+    lines.push(
+      '- texto: "' + picked.originalText + '" -> "' + picked.text + '"',
+    );
+  if (!lines.length) return toast("No has cambiado ning\u00fan valor");
+  ask(
+    "Aplica en el codigo estos cambios que he probado en vivo sobre " +
+      describe(picked.element) +
+      ":\n" +
+      lines.join("\n") +
+      "\n" +
+      where() +
+      (screen.scale > 1
+        ? "\nLa vista usa letra " +
+          screen.scale +
+          ": los tamanos de fuente medidos ya estan multiplicados por " +
+          screen.scale +
+          "."
+        : "") +
+      "\nLos valores son los calculados por el navegador; usa el token o estilo del proyecto equivalente si existe.",
+  );
+};
+let layerKey = "";
+function layers() {
+  $("layers-box").hidden = !boxes?.length;
+  if (!boxes?.length) return;
+  const key = boxes
+    .map((b) => b.parent + ":" + (b.source?.line ?? "") + clip(b.text, 40))
+    .join();
+  if (key === layerKey) return;
+  layerKey = key;
+  $("layer-count").textContent = boxes.length;
+  const depth = [];
+  $("layers").replaceChildren(
+    ...boxes.map((b, i) => {
+      depth[i] = b.parent == null ? 0 : depth[b.parent] + 1;
+      const row = button("", () => layer(i));
+      row.style.paddingLeft = 8 + Math.min(depth[i], 14) * 10 + "px";
+      row.append(
+        node("span", b.role || b.source?.component || b.class || "Elemento"),
+        node("small", clip(b.text || b.description, 40)),
+      );
+      row.onpointerenter = () => {
+        const box = canvas.querySelector("figure:last-child .box");
+        if (!box) return;
+        position(box, b.bounds);
+        box.hidden = false;
+      };
+      return row;
+    }),
+  );
+}
+function layer(i) {
+  const b = boxes[i];
+  if (mode.selectedIndex === 4) return pick(i);
+  if (round.live && !boxes.length) return;
+  edit(round, {
+    key: screen.key,
+    index: i,
+    bounds: b.bounds,
+    point: {
+      x: Math.round(b.bounds.x + b.bounds.width / 2),
+      y: Math.round(b.bounds.y + b.bounds.height / 2),
+    },
+    source: b.source,
+    anchorText: b.text,
+  });
+}
+function where() {
+  return (
+    "Pantalla: " +
+    screen.name +
+    " (" +
+    screen.variant +
+    ")" +
+    (round.web
+      ? ", URL " + (href[screen.key] || screen.url)
+      : round.live
+        ? ", vista " + screen.file
+        : "")
+  );
+}
+function notePrompt(r, n) {
+  const dir = folder + (r.live ? "live/" : "rounds/" + r.id + "/");
+  return (
+    "Aplica esta nota de revision y no cambies nada mas.\n#" +
+    n.id +
+    " [" +
+    n.type +
+    "] " +
+    n.screen +
+    " / " +
+    n.variant +
+    ": " +
+    n.text +
+    "\nElemento: " +
+    (n.element ? describe(n.element) : "zona libre, " + n.context) +
+    (n.crop ? "\nRecorte: " + dir + n.crop : "")
+  );
+}
+let since = 0,
+  agentView = null,
+  target = null;
+function aim(el) {
+  target = el;
+  $("target").hidden = !el;
+  $("target").querySelector("small").textContent = el
+    ? "Elemento: " + describe(el)
+    : "";
+}
+$("target").querySelector("button").onclick = () => aim(null);
+const kinds = {
+  user: "T\u00fa",
+  plan: "Plan",
+  files: "Archivos cambiados",
+  error: "Error",
+};
+function render(v) {
+  agentView = v;
+  const start = v.total - v.events.length;
+  if (v.total < since) {
+    $("log").replaceChildren();
+    since = 0;
+  }
+  for (const [i, e] of v.events.entries()) {
+    if (start + i < since) continue;
+    const item = node("div", "", "event " + e.kind);
+    if (kinds[e.kind]) item.append(node("b", kinds[e.kind]));
+    item.append(
+      node(e.kind === "plan" || e.kind === "files" ? "pre" : "p", e.text),
+    );
+    $("log").append(item);
+    item.scrollIntoView({ block: "nearest" });
+  }
+  since = Math.max(since, v.total);
+  if (!v.total && !$("log").children.length)
+    $("log").append(
+      node(
+        "p",
+        "Pide un cambio o selecciona un elemento. El agente edita el c\u00f3digo del proyecto y la vista se actualiza sola.",
+        "event intro",
+      ),
+    );
+  if (v.total) $("log").querySelector(".intro")?.remove();
+  $("send").textContent = v.running ? "Parar" : "Enviar";
+  $("send").classList.toggle("primary", !v.running);
+  $("busy").hidden = !v.running;
+  $("agent").disabled = v.running;
+  $("pending").disabled = v.running || !round;
+  $("undo").disabled = v.running || !v.undo;
+  $("undo").textContent = v.undo ? "Deshacer (" + v.undo + ")" : "Deshacer";
+  $("reset").disabled = v.running || !v.total;
+  $("commit").disabled = v.running || !v.git;
+}
+async function act(data) {
+  try {
+    render(await request("/agent", { ...data, since }));
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  }
+}
+async function poll() {
+  try {
+    render(await request("/agent?since=" + since));
+  } catch {}
+  setTimeout(poll, agentView?.running ? 700 : 2500);
+}
+function ask(text) {
+  tab("agent");
+  return act({ kind: "start", agent: $("agent").value, prompt: text });
+}
+$("composer").onsubmit = async (e) => {
+  e.preventDefault();
+  if (agentView?.running) return act({ kind: "stop" });
+  const text = $("prompt").value.trim();
+  if (!text) return $("prompt").focus();
+  const started = await ask(
+    [
+      text,
+      screen && where(),
+      target && "Elemento seleccionado: " + describe(target),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+  if (started) $("prompt").value = "";
+};
+$("prompt").onkeydown = (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+    $("composer").requestSubmit();
+};
+$("pending").onclick = async () => {
+  const md = await request("/md?r=" + round.id + "&pending=1");
+  ask(
+    "Aplica las notas pendientes de esta revision. Las rutas de los recortes son relativas a " +
+      folder +
+      (round.live ? "live/" : "rounds/" + round.id + "/") +
+      "\n\n" +
+      md,
+  );
+};
+$("undo").onclick = () => act({ kind: "undo" });
+$("reset").onclick = () => act({ kind: "reset" });
+$("commit").onclick = async () => {
+  const status = await request("/git");
+  if (!status) return toast("La carpeta no es un repositorio git");
+  $("branch").textContent = "Rama " + (status.branch || "sin nombre");
+  $("changes").replaceChildren(
+    ...(status.files.length ? status.files : ["Sin cambios"]).map((f) =>
+      node("li", f),
+    ),
+  );
+  $("git-save").disabled = !status.files.length;
+  $("git-issue").textContent = "";
+  $("git").showModal();
+  $("message").focus();
+};
+$("git-cancel").onclick = () => $("git").close();
+$("git-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("git-save").disabled = true;
+  $("git-issue").textContent = $("push").checked ? "Enviando..." : "";
+  try {
+    const result = await request("/git", {
+      kind: "commit",
+      message: $("message").value,
+      push: $("push").checked,
+    });
+    $("git").close();
+    $("message").value = "";
+    toast(result.message);
+  } catch (error) {
+    $("git-issue").textContent = error.message;
+  } finally {
+    $("git-save").disabled = false;
+  }
+};
 window.onkeydown = (e) => {
   if (e.key === "Alt" && !dialog.open && hover) {
     e.preventDefault();
     hover(true);
   }
+  if ($("git").open) return;
   if (dialog.open) {
     if (/^[1-4]$/.test(e.key) && (e.altKey || e.target !== $("text"))) {
       $("type").selectedIndex = Number(e.key) - 1;
@@ -693,7 +1113,12 @@ window.onkeydown = (e) => {
     draw();
     return;
   }
-  if (!screen || e.ctrlKey || e.metaKey || e.target.matches("select,input"))
+  if (
+    !screen ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.target.matches("select,input,textarea")
+  )
     return;
   if (/^[1-4]$/.test(e.key)) {
     nextType = Number(e.key) - 1;
@@ -726,6 +1151,7 @@ window.onkeydown = (e) => {
     );
   }
 };
+poll();
 if (rounds.length) {
   restore();
   if (rounds.some((r) => r.live)) refresh();

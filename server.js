@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import { read, tree, enrich, markdown } from "./notes.js";
+import { agent } from "./agent.js";
 function atomic(file, text) {
   fs.writeFileSync(file + ".tmp", text);
   fs.renameSync(file + ".tmp", file);
@@ -66,7 +67,7 @@ async function writeNotes(base, r, action, live) {
     list = data.notes;
   const n = list.find((n) => n.id === action.id);
   if (action.kind === "add") {
-    const { key, index, point, bounds, type, text } = action;
+    const { key, point, bounds, type, text } = action;
     const screen = r.screens.find((s) => s.key === key);
     if (
       !screen ||
@@ -84,12 +85,18 @@ async function writeNotes(base, r, action, live) {
           date: new Date().toISOString(),
           status: "No resuelta",
           key,
-          index,
+          index: action.index,
           point,
           bounds,
           type,
           text,
-          ...(preview ? { offset: action.offset, entry: screen.file } : {}),
+          ...(preview
+            ? {
+                offset: action.offset,
+                entry: screen.file,
+                ...(r.web ? { url: action.url || screen.url } : {}),
+              }
+            : {}),
         },
         preview,
       ),
@@ -140,12 +147,15 @@ export async function start(cmd, o, dir, rounds, config, live) {
   }
   let origin,
     queue = Promise.resolve();
+  const folder = process.cwd().replaceAll("\\", "/") + "/.ui-review/";
+  const worker = agent(live?.root || o.repo || process.cwd(), folder);
   const instance = crypto.randomUUID();
   const server = http.createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" +
+        (live?.proxy ? "; frame-src 'self' " + live.proxy : ""),
     );
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     const send = (type, value) => {
@@ -183,6 +193,46 @@ export async function start(cmd, o, dir, rounds, config, live) {
             ),
           ),
         );
+      const post =
+        req.method === "POST" &&
+        req.headers.origin === origin &&
+        req.headers["content-type"] === "application/json";
+      async function body() {
+        let text = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          text += chunk;
+          if (text.length > 100000) throw Error("Peticion demasiado larga");
+        }
+        return JSON.parse(text);
+      }
+      if (p === "/agent" || p === "/git") {
+        if (req.method === "GET")
+          return json(
+            p === "/git"
+              ? worker.status()
+              : worker.view(Number(url.searchParams.get("since")) || 0),
+          );
+        if (!post) return res.writeHead(403).end();
+        const action = await body();
+        try {
+          if (action.kind === "start")
+            worker.start(action.agent, action.prompt);
+          else if (action.kind === "stop") worker.stop();
+          else if (action.kind === "undo") worker.undo();
+          else if (action.kind === "reset") worker.reset();
+          else if (action.kind === "commit")
+            return json({
+              message: worker.commit(action.message, !!action.push),
+            });
+          else throw Error("Accion no valida");
+        } catch (error) {
+          return res
+            .writeHead(409, { "Content-Type": "text/plain; charset=utf-8" })
+            .end(error.message);
+        }
+        return json(worker.view(Number(action.since) || 0));
+      }
       const rs = rounds();
       if (live) {
         rs.unshift(live.round);
@@ -200,25 +250,15 @@ export async function start(cmd, o, dir, rounds, config, live) {
         }
       }
       if (p === "/rounds")
-        return json({ project: config.project, rounds: rs, instance });
+        return json({ project: config.project, rounds: rs, instance, folder });
       const r = rs.find((r) => r.id === url.searchParams.get("r"));
       if (!r) return res.writeHead(404).end();
       const base = r.live ? ".ui-review/live/" : dir + r.id + "/";
       if (p === "/notes") {
         if (req.method === "GET") return json(read(base + "notes.json"));
-        if (
-          req.method !== "POST" ||
-          req.headers.origin !== origin ||
-          req.headers["content-type"] !== "application/json"
-        )
-          return res.writeHead(403).end();
-        let body = "";
-        req.setEncoding("utf8");
-        for await (const chunk of req) {
-          body += chunk;
-          if (body.length > 100000) throw Error("Nota demasiado larga");
-        }
-        const task = queue.then(() => update(base, r, JSON.parse(body), live));
+        if (!post) return res.writeHead(403).end();
+        const action = await body();
+        const task = queue.then(() => update(base, r, action, live));
         queue = task.catch(() => {});
         return json(await task);
       }
@@ -243,7 +283,10 @@ export async function start(cmd, o, dir, rounds, config, live) {
       res.writeHead(404).end();
     } catch (e) {
       console.error(e.message);
-      if (live && /^(Vista modificada|El componente)/.test(e.message))
+      if (
+        live &&
+        /^(Vista modificada|El componente|No se pudo abrir)/.test(e.message)
+      )
         res.writeHead(409).end(e.message);
       else res.writeHead(400).end("No se pudo completar la operacion");
     }
@@ -255,6 +298,7 @@ export async function start(cmd, o, dir, rounds, config, live) {
     });
   server.listen(Number(o.port ?? 4177), "127.0.0.1", () => {
     origin = "http://127.0.0.1:" + server.address().port;
+    if (live) live.board = origin;
     if (process.send) process.send({ origin, instance });
     console.log(origin);
     if (!o["no-open"]) {

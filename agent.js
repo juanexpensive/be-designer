@@ -1,0 +1,311 @@
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { spawn, execFileSync } from "node:child_process";
+
+const rules =
+  "Eres el agente de UI Review. Cambia solo lo que se pide en el codigo de este proyecto. " +
+  "Reutiliza los estilos, temas, tokens y componentes que ya existan. " +
+  "No ejecutes git, no instales paquetes y no arranques servidores. " +
+  "Termina con una o dos frases en espanol que digan que archivos cambiaste.";
+
+const commands = {
+  claude: (session, folder) => [
+    process.env.UI_REVIEW_CLAUDE || "claude",
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "acceptEdits",
+    "--tools",
+    "Read,Edit,Write,Glob,Grep,TodoWrite",
+    "--add-dir",
+    JSON.stringify(folder),
+    ...(session ? ["--resume", session] : []),
+  ],
+  codex: (session) => [
+    process.env.UI_REVIEW_CODEX || "codex",
+    "exec",
+    ...(session ? ["resume", session] : []),
+    "--json",
+    "--skip-git-repo-check",
+    "-s",
+    "workspace-write",
+    "-",
+  ],
+};
+
+function git(top, args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: top,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+  } catch (error) {
+    throw Error(
+      String(error.stderr || error.message)
+        .trim()
+        .slice(0, 600),
+    );
+  }
+}
+
+function dirty(top) {
+  const parts = git(top, [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+  ])
+    .toString("utf8")
+    .split("\0");
+  const files = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    files.push(parts[i].slice(3));
+    if (/^[RC]/.test(parts[i])) i++;
+  }
+  return files;
+}
+
+const content = (top, file) =>
+  fs.readFileSync(path.join(top, file), { throwIfNoEntry: false }) ?? null;
+const same = (a, b) => (a && b ? a.equals(b) : a === b);
+
+function short(root, input = {}) {
+  const value =
+    input.file_path ||
+    input.path ||
+    input.pattern ||
+    input.command ||
+    input.description ||
+    "";
+  return path.isAbsolute(value) ? path.relative(root, value) : String(value);
+}
+
+function plan(items) {
+  return items.map((t) => (t.done ? "[x] " : "[ ] ") + t.text).join("\n");
+}
+
+function claudeEvent(e, push, run, root) {
+  if (e.type === "system" && e.subtype === "init") run.session = e.session_id;
+  if (e.type === "assistant")
+    for (const c of e.message?.content || []) {
+      if (c.type === "text" && c.text.trim()) push("text", c.text.trim());
+      if (c.type === "tool_use")
+        if (c.name === "TodoWrite")
+          push(
+            "plan",
+            plan(
+              (c.input.todos || []).map((t) => ({
+                done: t.status === "completed",
+                text: t.content,
+              })),
+            ),
+          );
+        else push("tool", (c.name + " " + short(root, c.input)).trim());
+    }
+  if (e.type === "result")
+    if (e.is_error) push("error", String(e.result || e.subtype));
+    else run.ok = true;
+}
+
+function codexEvent(e, push, run, root) {
+  if (e.type === "thread.started") run.session = e.thread_id;
+  if (e.type === "turn.completed") run.ok = true;
+  if (e.type === "turn.failed") push("error", e.error?.message || "Fallo");
+  if (e.type === "error") push("error", e.message || "Fallo");
+  const item = e.item;
+  if (!item) return;
+  if (item.type === "todo_list" && e.type !== "item.started")
+    push(
+      "plan",
+      plan(
+        (item.items || []).map((t) => ({ done: t.completed, text: t.text })),
+      ),
+    );
+  if (e.type !== "item.completed") return;
+  if (item.type === "agent_message" && item.text?.trim())
+    push("text", item.text.trim());
+  if (item.type === "command_execution")
+    push("tool", "Comando " + item.command);
+  if (item.type === "file_change")
+    push(
+      "tool",
+      "Editar " +
+        (item.changes || [])
+          .map((c) => short(root, { path: c.path }))
+          .join(", "),
+    );
+  if (item.type === "error") push("error", item.message);
+}
+
+function kill(child) {
+  if (process.platform === "win32")
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+  else child.kill();
+}
+
+export function agent(root, folder) {
+  let top = null;
+  try {
+    top = git(root, ["rev-parse", "--show-toplevel"]).toString().trim();
+  } catch {}
+  const state = {
+    running: false,
+    agent: "claude",
+    session: null,
+    events: [],
+    undo: null,
+  };
+  let child = null;
+  function push(kind, text) {
+    state.events.push({ kind, text: String(text).slice(0, 4000) });
+  }
+  return {
+    root,
+    git: top,
+    view(since = 0) {
+      return {
+        running: state.running,
+        agent: state.agent,
+        session: !!state.session,
+        total: state.events.length,
+        events: state.events.slice(since),
+        undo: state.undo ? state.undo.files.length : 0,
+        git: !!top,
+      };
+    },
+    reset() {
+      if (state.running) throw Error("El agente esta trabajando");
+      Object.assign(state, { session: null, events: [], undo: null });
+    },
+    stop() {
+      if (child) kill(child);
+    },
+    start(name, request) {
+      if (state.running) throw Error("El agente esta trabajando");
+      if (!Object.hasOwn(commands, name)) throw Error("Agente no valido");
+      if (!String(request || "").trim()) throw Error("Falta la peticion");
+      if (name !== state.agent) state.session = null;
+      state.agent = name;
+      const before = new Map();
+      if (top) for (const f of dirty(top)) before.set(f, content(top, f));
+      const run = { session: state.session, ok: false };
+      const [command, ...args] = commands[name](
+        /^[\w-]+$/.test(state.session || "") ? state.session : null,
+        folder,
+      );
+      push("user", request.trim());
+      state.running = true;
+      state.undo = null;
+      child = spawn([command, ...args].join(" "), {
+        cwd: root,
+        shell: true,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env, NO_COLOR: "1" },
+      });
+      let errors = "";
+      child.on("error", (error) => (errors += error.message));
+      child.stderr.on("data", (d) => (errors = (errors + d).slice(-2000)));
+      child.stdin.on("error", () => {});
+      child.stdin.end(rules + "\n\n" + request.trim() + "\n");
+      const parse = name === "claude" ? claudeEvent : codexEvent;
+      readline.createInterface({ input: child.stdout }).on("line", (line) => {
+        try {
+          parse(JSON.parse(line), push, run, root);
+        } catch {}
+      });
+      child.on("close", (code) => {
+        child = null;
+        state.session = run.session || state.session;
+        if (!run.ok && !state.events.at(-1)?.kind.startsWith("error"))
+          push(
+            "error",
+            (errors.trim() || "El agente se detuvo") +
+              (code ? " (codigo " + code + ")" : ""),
+          );
+        if (top) {
+          const changed = [
+            ...new Set([...dirty(top), ...before.keys()]),
+          ].filter((f) =>
+            before.has(f) ? !same(before.get(f), content(top, f)) : true,
+          );
+          if (changed.length) {
+            state.undo = {
+              files: changed.map((f) => ({
+                file: f,
+                before: before.has(f) ? before.get(f) : undefined,
+                after: content(top, f),
+              })),
+            };
+            push("files", changed.join("\n"));
+          }
+        }
+        push(run.ok ? "done" : "stopped", run.ok ? "Terminado" : "Detenido");
+        state.running = false;
+      });
+    },
+    status() {
+      if (!top) return null;
+      return {
+        branch: git(top, ["branch", "--show-current"]).toString().trim(),
+        files: dirty(top),
+      };
+    },
+    commit(message, publish) {
+      if (state.running) throw Error("El agente esta trabajando");
+      if (!top) throw Error("La carpeta no es un repositorio git");
+      if (!String(message || "").trim()) throw Error("Escribe el mensaje");
+      if (!dirty(top).length) throw Error("No hay cambios");
+      git(top, ["add", "-A"]);
+      git(top, ["commit", "-m", message.trim()]);
+      state.undo = null;
+      if (!publish) return "Commit creado";
+      let upstream = true;
+      try {
+        git(top, ["rev-parse", "--abbrev-ref", "@{u}"]);
+      } catch {
+        upstream = false;
+      }
+      git(top, upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]);
+      return "Commit creado y enviado";
+    },
+    undo() {
+      if (state.running) throw Error("El agente esta trabajando");
+      if (!state.undo) throw Error("No hay cambios que deshacer");
+      const kept = [];
+      for (const { file, before, after } of state.undo.files) {
+        const full = path.join(top, file);
+        if (!same(after, content(top, file))) {
+          kept.push(file);
+          continue;
+        }
+        if (before === undefined)
+          try {
+            fs.writeFileSync(full, git(top, ["show", "HEAD:" + file]));
+          } catch {
+            fs.rmSync(full, { force: true });
+          }
+        else if (before === null) fs.rmSync(full, { force: true });
+        else fs.writeFileSync(full, before);
+      }
+      state.undo = null;
+      push(
+        "undo",
+        kept.length
+          ? "Deshecho. Sin tocar por cambios posteriores: " + kept.join(", ")
+          : "Deshecho",
+      );
+      return kept;
+    },
+  };
+}

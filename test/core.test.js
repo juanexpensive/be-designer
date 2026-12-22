@@ -241,3 +241,23 @@ test("el recorte sigue al elemento si se ha movido y avisa si ya no esta", () =>
   assert.deepEqual(found.point, { x: 10, y: 45 });
   assert.throws(() => locate([box("Nuevo", 0)], note), /no aparece/);
 });
+test("CLI soporta --help, --version y muestra error limpio con opciones desconocidas", () => {
+  const cli = path.resolve("cli.js");
+  const help = execFileSync(process.execPath, [cli, "--help"], {
+    encoding: "utf8",
+  });
+  assert.match(help, /Be Designer/);
+  assert.match(help, /--overwrite/);
+  const version = execFileSync(process.execPath, [cli, "--version"], {
+    encoding: "utf8",
+  });
+  assert.match(version, /^be-designer \d+\.\d+\.\d+/);
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [cli, "--desconocida"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    (err) => err.status === 1 && /--help/.test(String(err.stderr)),
+  );
+});

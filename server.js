@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
+import sharp from "sharp";
 import {
   read,
   tree,
@@ -327,7 +328,10 @@ export async function start(cmd, o, dir, rounds, config, live) {
         req.setEncoding("utf8");
         for await (const chunk of req) {
           text += chunk;
-          if (text.length > (p === "/notes" ? 16000000 : 100000))
+          if (
+            text.length >
+            (["/notes", "/import"].includes(p) ? 16000000 : 100000)
+          )
             throw Error("Peticion demasiado larga");
         }
         return JSON.parse(text);
@@ -443,6 +447,88 @@ export async function start(cmd, o, dir, rounds, config, live) {
           return send("text/html; charset=utf-8", live.html(screen));
         }
       }
+      if (p === "/viewport" && post && live?.resize) {
+        const { width, height } = await body();
+        return json({ round: live.resize(Number(width), Number(height)) });
+      }
+      if (p === "/route" && post && live?.addRoute) {
+        const { path: routePath } = await body();
+        return json(live.addRoute(routePath));
+      }
+      if (p === "/import" && post) {
+        const { name, data, roundId } = await body();
+        const raw = String(data || "").replace(
+          /^data:image\/[a-z+]+;base64,/i,
+          "",
+        );
+        if (!raw) throw Error("Falta la imagen");
+        const buf = Buffer.from(raw, "base64");
+        const slug = (s) =>
+          String(s || "captura")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-zA-Z0-9_-]+/g, "-")
+            .slice(0, 90) || "captura";
+        const task = queue.then(async () => {
+          const id =
+            roundId && /^[a-zA-Z0-9_-]+$/.test(roundId)
+              ? roundId
+              : rounds()[0]?.id || "capturas";
+          const base = dir + id + "/";
+          const file = base + "round.json";
+          fs.mkdirSync(base + "screens", { recursive: true });
+          fs.mkdirSync(base + "crops", { recursive: true });
+          const existingRound = fs.existsSync(file)
+            ? read(file)
+            : {
+                version: 1,
+                id,
+                date: new Date().toISOString(),
+                description: "Capturas",
+                previous: rounds()[0]?.id || null,
+                screens: [],
+              };
+          const screenName = String(name || "Captura").replace(/\.[^.]+$/, "");
+          let part = 1;
+          let key = [slug(screenName), "original", "01"].join("__");
+          while (existingRound.screens.some((s) => s.key === key)) {
+            part++;
+            key = [
+              slug(screenName),
+              "original",
+              String(part).padStart(2, "0"),
+            ].join("__");
+          }
+          const { width, height } = await sharp(buf)
+            .rotate()
+            .png()
+            .toFile(base + "screens/" + key + ".png");
+          existingRound.screens.push({
+            key,
+            name: screenName,
+            variant: "original",
+            part,
+            width,
+            height,
+          });
+          if (!fs.existsSync(base + "notes.json"))
+            await atomic(
+              base + "notes.json",
+              JSON.stringify({ version: 1, next: 1, notes: [] }, null, 2),
+            );
+          if (!fs.existsSync(base + "notes.md"))
+            await atomic(
+              base + "notes.md",
+              "# " + existingRound.description + "\n\nSin notas.\n",
+            );
+          await atomic(file, JSON.stringify(existingRound, null, 2));
+          const allRounds = rounds();
+          if (live) allRounds.unshift(live.round);
+          return { rounds: allRounds, roundId: id, key };
+        });
+        queue = task.catch(() => {});
+        return json(await task);
+      }
       if (p === "/quick" && post) {
         const { index, text } = await body();
         if (
@@ -503,6 +589,13 @@ export async function start(cmd, o, dir, rounds, config, live) {
           "text/plain; charset=utf-8",
           fs.readFileSync(base + "notes.md"),
         );
+      }
+      if (p === "/crop") {
+        const id = Number(url.searchParams.get("id"));
+        if (!Number.isInteger(id) || id < 1) return res.writeHead(400).end();
+        const file = cropFile(base, id);
+        if (!fs.existsSync(file)) return res.writeHead(404).end();
+        return send("image/png", fs.readFileSync(file));
       }
       const s = r.screens.find((s) => s.key === url.searchParams.get("k"));
       if (s && p === "/tree") return json(tree(base, s.key));

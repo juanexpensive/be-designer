@@ -46,9 +46,26 @@ const names = {
   height: "Alto",
   opacity: "Opacidad",
 };
-const hex = (value) => {
+const isTransparent = (value) => {
+  if (String(value).trim() === "transparent") return true;
   const m = String(value).match(/[\d.]+/g);
-  if (m?.length === 4 && +m[3] === 0) return "#ffffff";
+  return m?.length === 4 && +m[3] === 0;
+};
+const hex = (value) => {
+  if (isTransparent(value)) return "#ffffff";
+  const str = String(value).trim();
+  if (/^#[0-9a-f]{6}$/i.test(str)) return str.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(str))
+    return (
+      "#" +
+      str
+        .slice(1)
+        .split("")
+        .map((c) => c + c)
+        .join("")
+        .toLowerCase()
+    );
+  const m = str.match(/[\d.]+/g);
   return m?.length >= 3
     ? "#" +
         m
@@ -57,9 +74,36 @@ const hex = (value) => {
           .join("")
     : "#000000";
 };
+const formatValue = (key, value) => {
+  if (/color/i.test(key)) {
+    if (isTransparent(value)) return "transparent";
+    const m = String(value).match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
+    if (m) return hex(value);
+  }
+  const px = String(value).match(/^(\d+\.\d+)px$/);
+  if (px) return Math.round(Number(px[1])) + "px";
+  return value;
+};
+function countChanges() {
+  if (!state.picked?.style) return 0;
+  let n = Object.keys(state.picked.style).filter(
+    (k) => state.picked.style[k] !== state.picked.original[k],
+  ).length;
+  if (state.picked.text !== state.picked.originalText) n++;
+  return n;
+}
+function syncStyleButtons() {
+  const n = countChanges();
+  $("style-apply").textContent = n
+    ? "Aplicar al c\u00f3digo (" + n + ")"
+    : "Aplicar al c\u00f3digo";
+  $("style-reset").disabled = !n;
+}
 function pick(index) {
-  if (state.picked && index !== state.picked.index && state.picked.changed)
+  if (state.picked && index !== state.picked.index && state.picked.changed) {
     send({ reset: true });
+    if (countChanges()) toast("Cambios de estilo descartados");
+  }
   state.picked = index == null ? null : { index, element: state.boxes[index] };
   $("inspector").hidden = !state.picked;
   $("style-empty").hidden = !!state.picked;
@@ -70,14 +114,21 @@ function pick(index) {
     tab("style");
   } else send({ release: true });
   outline();
+  markLayer();
 }
 function inspected(data) {
   if (!state.picked || data.index !== state.picked.index) return;
-  Object.assign(state.picked, data);
+  const formatMap = (obj) =>
+    Object.fromEntries(
+      Object.entries(obj || {}).map(([k, v]) => [k, formatValue(k, v)]),
+    );
+  const style = formatMap(data.style);
+  const original = formatMap(data.original || data.style);
+  Object.assign(state.picked, data, { style, original });
   const fields = $("fields");
   fields.replaceChildren();
   for (const [key, label] of Object.entries(names)) {
-    const value = key === "text" ? data.text : data.style[key];
+    const value = key === "text" ? data.text : state.picked.style[key];
     if (value == null) continue;
     const id = "f-" + key;
     const input = Object.assign(node("input"), {
@@ -92,6 +143,7 @@ function inspected(data) {
       if (key === "text") state.picked.text = v;
       else state.picked.style[key] = v;
       send({ edit: { index: state.picked.index, property: key, value: v } });
+      syncStyleButtons();
     };
     if (key !== "text") {
       const list = node("datalist");
@@ -124,7 +176,11 @@ function inspected(data) {
     }
     input.onchange = () => {
       update(input.value);
-      if (swatch) swatch.value = hex(input.value);
+      if (swatch) {
+        const empty = isTransparent(input.value);
+        swatch.classList.toggle("transparent", empty);
+        swatch.value = hex(input.value);
+      }
     };
     let swatch;
     if (/color/i.test(key)) {
@@ -132,8 +188,11 @@ function inspected(data) {
         type: "color",
         value: hex(value),
       });
+      swatch.classList.toggle("transparent", isTransparent(value));
+      swatch.title = isTransparent(value) ? "Transparente" : label;
       swatch.setAttribute("aria-label", label);
       swatch.oninput = () => {
+        swatch.classList.remove("transparent");
         input.value = swatch.value;
         update(swatch.value);
       };
@@ -141,6 +200,7 @@ function inspected(data) {
     }
     fields.append(row);
   }
+  syncStyleButtons();
 }
 $("style-reset").onclick = () => {
   send({ reset: true });
@@ -191,6 +251,19 @@ $("style-apply").onclick = () => {
       "\nLos valores son los calculados por el navegador; usa el token o estilo del proyecto equivalente si existe.",
   );
 };
+function markLayer() {
+  for (const el of $("layers").children)
+    el.classList.toggle(
+      "active",
+      el.dataset.index === String(state.picked?.index),
+    );
+}
+function filterLayers() {
+  const q = ($("layer-filter")?.value || "").trim().toLowerCase();
+  for (const el of $("layers").children)
+    el.hidden = !!q && !el.textContent.toLowerCase().includes(q);
+}
+$("layer-filter").oninput = filterLayers;
 function layers() {
   $("layers-box").hidden = !state.boxes?.length;
   if (!state.boxes?.length) return;
@@ -205,9 +278,10 @@ function layers() {
     ...state.boxes.map((b, i) => {
       depth[i] = b.parent == null ? 0 : depth[b.parent] + 1;
       const row = button("", () => layer(i));
+      row.dataset.index = i;
       row.style.paddingLeft = 8 + Math.min(depth[i], 14) * 10 + "px";
       row.append(
-        node("span", b.role || b.source?.component || b.class || "Elemento"),
+        node("span", b.source?.component || b.role || b.class || "Elemento"),
         node("small", clip(b.text || b.description, 40)),
       );
       row.onpointerenter = () => focusBox(i, false);
@@ -215,6 +289,8 @@ function layers() {
       return row;
     }),
   );
+  markLayer();
+  filterLayers();
 }
 function layer(i) {
   if (state.tool === "style") return pick(i);

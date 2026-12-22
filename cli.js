@@ -5,38 +5,77 @@ import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { android } from "./android.js";
 import { migrate } from "./folder.js";
-let {
-  values: o,
-  positionals: [cmd, source, url],
-} = parseArgs({
-  allowPositionals: true,
-  options: Object.fromEntries(
-    [
-      "entry",
-      "component",
-      "repo",
-      "url",
-      "serial",
-      "adb",
-      "name",
-      "variant",
-      "font-scale",
-      "scroll",
-      "round",
-      "port",
-      "file",
-      "width",
-      "height",
-      "description",
-      "dark",
-      "light",
-      "no-open",
-    ].map((k) => [
-      k,
-      { type: ["dark", "light", "no-open"].includes(k) ? "boolean" : "string" },
-    ]),
-  ),
-});
+const HELP = `Be Designer - Tablero local de revision visual de UI
+
+Uso:
+  be-designer studio [carpeta] [--url URL] [--width N] [--height N]
+  be-designer web [carpeta] [--url URL] [--port 4178]
+  be-designer live <repo> --entry <archivo.tsx> [--component Nombre]
+  be-designer capture web <url> --name <pantalla> [--round slug] [--overwrite]
+  be-designer capture android --serial <IP:PORT> --name <pantalla> [--overwrite]
+  be-designer import <carpeta> [--name pantalla] [--round slug] [--overwrite]
+  be-designer open [--port 4177] [--no-open]
+  be-designer export [--round slug]
+
+Opciones:
+  -h, --help       Muestra esta ayuda
+  -v, --version    Muestra la version instalada
+  --overwrite      Reemplaza capturas existentes en la misma --round
+
+Ejemplos:
+  be-designer studio .
+  be-designer web . --url http://localhost:3000 --width 390 --height 844
+  be-designer import ./capturas --round pass1
+  be-designer open`;
+
+let o, cmd, source, url;
+try {
+  const parsed = parseArgs({
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+      overwrite: { type: "boolean" },
+      ...Object.fromEntries(
+        [
+          "entry",
+          "component",
+          "repo",
+          "url",
+          "serial",
+          "adb",
+          "name",
+          "variant",
+          "font-scale",
+          "scroll",
+          "round",
+          "port",
+          "file",
+          "width",
+          "height",
+          "description",
+          "dark",
+          "light",
+          "no-open",
+        ].map((k) => [
+          k,
+          {
+            type: ["dark", "light", "no-open"].includes(k)
+              ? "boolean"
+              : "string",
+          },
+        ]),
+      ),
+    },
+  });
+  o = parsed.values;
+  [cmd, source, url] = parsed.positionals;
+} catch (e) {
+  console.error(
+    e.message + '\nUsa "be-designer --help" para ver las opciones.',
+  );
+  process.exit(1);
+}
 let root, dir;
 const write = (file, obj) =>
   fs.writeFileSync(file, JSON.stringify(obj, null, 2));
@@ -48,10 +87,11 @@ const slug = (s) =>
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .slice(0, 90) || "screen";
 async function main() {
-  if (!cmd || cmd === "help")
-    return console.log(
-      "be-designer studio [carpeta], live <repo> [--entry archivo], web <carpeta> [--url], capture android|web, import <carpeta>, open, export",
-    );
+  if (o.version || cmd === "version") {
+    const pkg = read(new URL("./package.json", import.meta.url));
+    return console.log("be-designer " + pkg.version);
+  }
+  if (!cmd || cmd === "help" || o.help) return console.log(HELP);
   root = migrate();
   dir = root + "/rounds/";
   fs.mkdirSync(dir, { recursive: true });
@@ -69,14 +109,15 @@ async function main() {
       .filter((id) => fs.existsSync(dir + id + "/round.json"))
       .map((id) => read(dir + id + "/round.json"))
       .sort((a, b) => b.date.localeCompare(a.date));
-  if (cmd === "studio")
-    cmd =
-      o.entry ||
-      fs.existsSync(
-        path.join(source || ".", "mobile/src/screens/HomeScreen.tsx"),
-      )
-        ? "live"
-        : "web";
+  if (cmd === "studio") {
+    const target = source || ".";
+    const pkgFile = path.join(target, "mobile/package.json");
+    const isTeseo =
+      fs.existsSync(path.join(target, "mobile/src/screens/HomeScreen.tsx")) &&
+      fs.existsSync(pkgFile) &&
+      read(pkgFile).name === "teseo-mobile";
+    cmd = o.entry || isTeseo ? "live" : "web";
+  }
   if (cmd === "live" || cmd === "web") {
     const live = await (
       await import(cmd === "web" ? "./live/web.js" : "./live/index.js")
@@ -121,8 +162,11 @@ async function main() {
       "__",
     );
     if (fs.existsSync(file)) round.screens = read(file).screens;
-    if (round.screens.some((s) => s.key === key))
-      throw Error("Captura duplicada: " + key);
+    const existing = round.screens.findIndex((s) => s.key === key);
+    if (existing >= 0 && !o.overwrite)
+      throw Error(
+        "Captura duplicada: " + key + ". Usa --overwrite para reemplazarla",
+      );
     const dest = base + "screens/" + key;
     const { width, height } = await sharp(input)
       .rotate()
@@ -130,7 +174,10 @@ async function main() {
       .toFile(dest + ".png");
     if (tree.length)
       write(dest + ".elements.json", { version: 1, elements: tree });
-    round.screens.push({ key, name, variant, part, width, height });
+    else if (existing >= 0) fs.rmSync(dest + ".elements.json", { force: true });
+    const entry = { key, name, variant, part, width, height };
+    if (existing >= 0) round.screens[existing] = entry;
+    else round.screens.push(entry);
     if (!fs.existsSync(file)) {
       write(base + "notes.json", { version: 1, next: 1, notes: [] });
       fs.writeFileSync(
@@ -161,7 +208,7 @@ async function main() {
     return;
   }
   throw Error(
-    "be-designer capture android|web, import <carpeta>, open, export",
+    'Comando no reconocido: "' + cmd + '". Usa "be-designer --help".',
   );
 }
 main().catch((e) => {

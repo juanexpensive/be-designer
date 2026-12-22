@@ -39,7 +39,10 @@ export async function connect(repo, o, base) {
     !fs.realpathSync(path.resolve(root, o.entry)).startsWith(root + path.sep)
   )
     throw Error("La vista debe estar dentro del repositorio");
-  if (!teseo && !o.entry) throw Error("Indica --entry ruta/al/componente.tsx");
+  if (!teseo && !o.entry)
+    throw Error(
+      "Indica --entry ruta/al/componente.tsx (ejemplo: be-designer live . --entry src/App.tsx)",
+    );
   const views = teseo
     ? fs
         .readdirSync(path.join(root, "mobile/src/screens"))
@@ -58,7 +61,7 @@ export async function connect(repo, o, base) {
           symbol: o.component || "default",
         },
       ];
-  const width = Number(o.width || 390),
+  let width = Number(o.width || 390),
     height = Number(o.height || 844);
   if (
     ![width, height].every((x) => Number.isInteger(x) && x >= 240 && x <= 4096)
@@ -96,16 +99,22 @@ export async function connect(repo, o, base) {
   };
   fs.mkdirSync(base + "crops", { recursive: true });
   const link = base + "repo.json";
-  const identity = JSON.stringify({
+  const identity = {
     root,
     entry: o.entry || null,
     component: o.component || null,
-    width,
-    height,
-  });
-  if (fs.existsSync(link) && fs.readFileSync(link, "utf8") !== identity)
-    throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
-  fs.writeFileSync(link, identity);
+  };
+  if (fs.existsSync(link)) {
+    const prev = JSON.parse(fs.readFileSync(link, "utf8"));
+    if (
+      prev.root !== identity.root ||
+      (prev.entry || null) !== identity.entry ||
+      (prev.component || null) !== identity.component ||
+      prev.web
+    )
+      throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
+  }
+  fs.writeFileSync(link, JSON.stringify(identity));
   if (!fs.existsSync(base + "notes.json"))
     fs.writeFileSync(
       base + "notes.json",
@@ -337,6 +346,17 @@ export async function connect(repo, o, base) {
       } finally {
         await context.close();
       }
+    },
+    resize(w, h) {
+      if (![w, h].every((x) => Number.isInteger(x) && x >= 240 && x <= 4096))
+        throw Error("Tamano no valido");
+      width = w;
+      height = h;
+      for (const s of round.screens) {
+        s.width = w;
+        s.height = h;
+      }
+      return round;
     },
   };
 }

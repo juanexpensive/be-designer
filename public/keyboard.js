@@ -118,34 +118,35 @@ function help() {
     (localStorage.letters = letters.checked ? "on" : "off");
   const label = node("label", "Atajos de una letra");
   label.prepend(letters);
-  $("shortcuts").replaceChildren(
-    label,
-    block(
-      "Notas r\u00e1pidas",
-      node(
-        "p",
-        "Se\u00f1ala un elemento y pulsa el n\u00famero. Cambia aqu\u00ed los textos por los tuyos.",
-      ),
-      ...state.quicks.map((text, i) => {
-        const input = Object.assign(node("input"), {
-          value: text,
-          placeholder: quickNotes[i],
-          autocomplete: "off",
-        });
-        input.setAttribute("aria-label", "Nota r\u00e1pida " + (i + 1));
-        input.onchange = () => {
-          state.quicks = state.quicks.with(
-            i,
-            input.value.trim() || quickNotes[i],
-          );
-          request("/quick", { index: i, text: state.quicks[i] }).catch(() =>
-            toast("No se pudo guardar la nota rapida"),
-          );
-          drawQuick();
-        };
-        return line(input, String(i + 1));
-      }),
+  const quickPanel = block(
+    "Notas r\u00e1pidas",
+    node(
+      "p",
+      "Se\u00f1ala un elemento y pulsa el n\u00famero. Cambia aqu\u00ed los textos por los tuyos.",
     ),
+    ...state.quicks.map((text, i) => {
+      const input = Object.assign(node("input"), {
+        value: text,
+        placeholder: quickNotes[i],
+        autocomplete: "off",
+      });
+      input.setAttribute("aria-label", "Nota r\u00e1pida " + (i + 1));
+      input.onchange = () => {
+        state.quicks = state.quicks.with(
+          i,
+          input.value.trim() || quickNotes[i],
+        );
+        request("/quick", { index: i, text: state.quicks[i] }).catch(() =>
+          toast("No se pudo guardar la nota rapida"),
+        );
+        drawQuick();
+      };
+      return line(input, String(i + 1));
+    }),
+  );
+  quickPanel.className = "help-quick";
+  const grid = node("div", "", "help-grid");
+  grid.append(
     block(
       "Al escribir una nota",
       line("Sumar o quitar elementos", "Shift+Clic"),
@@ -161,6 +162,7 @@ function help() {
       block(title, ...items.map((c) => line(c.title, c.keys[0]))),
     ),
   );
+  $("shortcuts").replaceChildren(label, quickPanel, grid);
   $("help").showModal();
 }
 $("open-palette").onclick = palette;

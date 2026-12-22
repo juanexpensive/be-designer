@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { android } from "./android.js";
+import { migrate } from "./folder.js";
 let {
   values: o,
   positionals: [cmd, source, url],
@@ -36,8 +37,7 @@ let {
     ]),
   ),
 });
-const root = ".ui-review",
-  dir = root + "/rounds/";
+let root, dir;
 const write = (file, obj) =>
   fs.writeFileSync(file, JSON.stringify(obj, null, 2));
 const read = (file) => JSON.parse(fs.readFileSync(file));
@@ -50,15 +50,11 @@ const slug = (s) =>
 async function main() {
   if (!cmd || cmd === "help")
     return console.log(
-      "ui-review studio [carpeta], live <repo> [--entry archivo], web <carpeta> [--url], capture android|web, import <carpeta>, open, export",
+      "be-designer studio [carpeta], live <repo> [--entry archivo], web <carpeta> [--url], capture android|web, import <carpeta>, open, export",
     );
+  root = migrate();
+  dir = root + "/rounds/";
   fs.mkdirSync(dir, { recursive: true });
-  const ignore = ".gitignore";
-  if (
-    !fs.existsSync(ignore) ||
-    !/^\/?\.ui-review\/?\r?$/m.test(fs.readFileSync(ignore, "utf8"))
-  )
-    fs.appendFileSync(ignore, "\n.ui-review/\n");
   const config = root + "/config.json";
   if (!fs.existsSync(config))
     write(config, {
@@ -164,7 +160,9 @@ async function main() {
       );
     return;
   }
-  throw Error("ui-review capture android|web, import <carpeta>, open, export");
+  throw Error(
+    "be-designer capture android|web, import <carpeta>, open, export",
+  );
 }
 main().catch((e) => {
   console.error(e.message);

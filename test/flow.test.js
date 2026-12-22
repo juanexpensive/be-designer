@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test, workspace, watchPage } from "../testing.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
@@ -11,8 +11,7 @@ test(
   { timeout: 60000 },
   async (t) => {
     const cli = process.cwd() + "/cli.js";
-    fs.mkdirSync("output", { recursive: true });
-    const cwd = fs.mkdtempSync(process.cwd() + "/output/demo-");
+    const cwd = workspace(t, "demo");
     console.log(cwd);
     const run = (...args) =>
       execFileSync(process.execPath, [cli, ...args], { cwd });
@@ -51,6 +50,7 @@ test(
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const p = await browser.newPage({ viewport: { width: 1280, height: 840 } });
+    watchPage(t, p);
     p.setDefaultTimeout(4500);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
@@ -91,7 +91,10 @@ test(
       await p.fill("#text", text);
       await p.click("#note-form .primary");
       await p.waitForSelector("dialog", { state: "hidden" });
-      assert.equal(await p.locator(".pin").count(), num);
+      await p.waitForFunction(
+        (num) => document.querySelectorAll(".pin").length === num,
+        num,
+      );
     }
     const b = await select("inicio");
     await p.mouse.move(b.x + 100, b.y + b.height * 0.36);
@@ -111,9 +114,12 @@ test(
       2,
       true,
     );
-    const base = cwd + "/.ui-review/rounds/inicio/";
+    const base = cwd + "/.be-designer/rounds/inicio/";
     const read = () => JSON.parse(fs.readFileSync(base + "notes.json")).notes;
     assert.equal(read()[0].element.selector, "#enviar");
+    await p.waitForFunction(
+      () => document.querySelectorAll("article i").length === 2,
+    );
     const locate = p.getByRole("button", { name: /Localizar nota 1/ });
     await locate.focus();
     await p.keyboard.press("Enter");
@@ -124,8 +130,12 @@ test(
     await p.waitForSelector("article");
     assert.equal(await p.inputValue("#round"), "inicio");
     assert.ok(read()[1].bounds.width > 1);
-    await p.click("#done");
-    await p.waitForSelector("#toast");
+    await p.request.get(origin + "/notes?r=inicio&wait=1");
+    assert.equal(read()[0].crop, "crops/note-01.png");
+    await p.keyboard.press("Control+k");
+    await p.keyboard.type("regenerar");
+    await p.keyboard.press("Enter");
+    await p.waitForSelector('#toast:has-text("regenerados")');
     for (const id of ["01", "02"])
       assert.equal(
         (await sharp(base + "crops/note-" + id + ".png").metadata()).format,
@@ -137,13 +147,10 @@ test(
     const saved = p.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().includes("r=inicio"),
     );
-    await p.locator("article select").first().selectOption("Resuelta");
+    await p.getByRole("button", { name: "Resolver nota 1" }).click();
     await (await saved).finished();
-    await p.waitForFunction(
-      () =>
-        document.querySelector("article").className !== "active" &&
-        document.querySelector("article select").value === "Resuelta",
-    );
+    await p.waitForSelector(".closed article.shut", { state: "attached" });
+    assert.equal(await p.locator("#notes > article").count(), 1);
     await p.click("#theme");
     await p.screenshot({ path: cwd + "/oscuro.png" });
     assert.equal(read()[0].status, "Resuelta");
@@ -152,25 +159,29 @@ test(
     const photo = await select("fotos");
     await note(photo, 0.4, 0.3, "Punto", 1);
     await note(photo, 0.2, 0.6, "Zona", 2, true);
-    await p.locator("article").last().getByText("\u2191").click();
+    await p.getByRole("button", { name: "Subir nota 2" }).click();
     await p.waitForFunction(
       () => document.querySelector("article p").textContent === "Zona",
     );
-    await p.locator("article").first().getByText("Editar").click();
+    await p.getByRole("button", { name: "Editar nota 2" }).click();
     await p.fill("#text", "123");
     await p.click("#note-form .primary");
     await p.waitForSelector('article p:text("123")');
-    p.once("dialog", (d) => d.accept());
-    await p.locator("article").first().getByText("Borrar").click();
+    await p.getByRole("button", { name: "Borrar nota 2" }).click();
     await p.waitForFunction(
       () => document.querySelectorAll("article").length === 1,
     );
+    const zone = cwd + "/.be-designer/rounds/fotos/crops/note-02.png";
+    assert.ok(!fs.existsSync(zone));
+    await p.keyboard.press("Control+z");
+    await p.waitForSelector('article p:text("123")');
+    assert.equal(await p.innerText("article p >> nth=0"), "123");
+    assert.ok(fs.existsSync(zone));
     assert.deepEqual(errors, []);
   },
 );
-test("imagen y caja se congelan en el mismo fotograma", async () => {
-  fs.mkdirSync("output", { recursive: true });
-  const cwd = fs.mkdtempSync(process.cwd() + "/output/animation-");
+test("imagen y caja se congelan en el mismo fotograma", async (t) => {
+  const cwd = workspace(t, "animation");
   fs.writeFileSync(
     cwd + "/page.html",
     '<style>body{margin:0}div{width:50px;height:50px;background:red;animation:move 60s linear -55s infinite}@keyframes move{to{transform:translateX(200px)}}@keyframes enter{from{opacity:0}to{opacity:1}}#intro{animation:enter 1s 60s both}</style><div id="box"></div><p id="intro">Visible</p>',
@@ -189,7 +200,7 @@ test("imagen y caja se congelan en el mismo fotograma", async () => {
     ],
     { cwd },
   );
-  const dir = cwd + "/.ui-review/rounds/animated/screens/";
+  const dir = cwd + "/.be-designer/rounds/animated/screens/";
   const file =
     dir +
     fs

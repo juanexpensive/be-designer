@@ -1,14 +1,13 @@
-import test from "node:test";
+import { test, workspace, watchPage } from "../testing.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chromium } from "playwright";
 import sharp from "sharp";
-const repo = process.env.UI_REVIEW_TESEO;
+const repo = process.env.BE_DESIGNER_TESEO;
 async function start(t, teseo) {
-  fs.mkdirSync("output", { recursive: true });
-  const cwd = fs.mkdtempSync(process.cwd() + "/output/live-");
+  const cwd = workspace(t, "live");
   console.log(cwd);
   const file = cwd + "/Card.tsx";
   if (!teseo)
@@ -33,6 +32,7 @@ async function start(t, teseo) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const p = await browser.newPage({ viewport: { width: 1366, height: 920 } });
+  watchPage(t, p);
   p.setDefaultTimeout(9000);
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
@@ -51,7 +51,8 @@ async function annotate(p, element, cwd, match) {
   await p.fill("#text", "Nota de prueba local");
   await p.click("#note-form .primary");
   await p.waitForSelector("article .location");
-  const base = cwd + "/.ui-review/live/";
+  await p.request.get(new URL("/notes?r=@live&wait=1", p.url()).href);
+  const base = cwd + "/.be-designer/live/";
   assert.match(fs.readFileSync(base + "notes.md", "utf8"), match);
   assert.equal(
     (await sharp(base + "crops/note-01.png").metadata()).format,
@@ -94,6 +95,7 @@ test(
       .readdirSync(repo + "/mobile/src/screens")
       .filter((f) => f.endsWith("Screen.tsx")).length;
     const rows = p.locator("nav button");
+    await rows.first().waitFor();
     assert.equal(await rows.count(), screens * 4);
     for (let i = 0; i < screens * 4; i++) {
       await rows.nth(i).click();
@@ -143,6 +145,7 @@ test(
     assert.equal(await p.innerText("#name"), last);
     assert.equal(await rows.count(), screens);
     await p.goBack();
+    await rows.first().waitFor();
     assert.equal(await rows.count(), screens * 4);
     assert.equal(await p.innerText("#name"), last);
     assert.deepEqual(errors, []);
@@ -170,7 +173,7 @@ test("dos servidores conservan las notas y una ronda llamada live", async (t) =>
   );
   t.after(() => server.kill());
   const host = String((await once(server.stdout, "data"))[0]).trim();
-  const directory = cwd + "/.ui-review/rounds/live/";
+  const directory = cwd + "/.be-designer/rounds/live/";
   const key = JSON.parse(fs.readFileSync(directory + "round.json")).screens[0]
     .key;
   const app = new URL(p.url()).origin;

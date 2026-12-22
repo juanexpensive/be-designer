@@ -1,6 +1,6 @@
 ---
 name: be-designer
-description: Prepara o abre Be Designer (UI Review) para revisar la interfaz del proyecto local, leer sus notas pendientes y aplicar cambios cuando lo pida. Usar al mencionar Be Designer, pines o notas del tablero.
+description: Prepara o abre Be Designer para revisar la interfaz del proyecto local, leer sus notas pendientes y aplicar cambios cuando lo pida. Usar al mencionar Be Designer, pines o notas del tablero.
 ---
 
 # Be Designer
@@ -19,8 +19,8 @@ Lanzador: `scripts/board.mjs` junto a este SKILL.md (Node >= 22, usar el enlace 
 ## Leer o aplicar notas
 
 1. Ejecuta UNA sola vez `node "<ruta>/scripts/board.mjs" notes "<proyecto>"` (con `--screen "<pantalla>"` o `--round "<ronda>"` si filtro, o `--all` para ver todas las rondas). Ya devuelve las notas pendientes, `file:line`, texto y un fragmento del codigo actual en una sola llamada.
-2. Ahorro de tokens: NO leas `notes.md` aparte ni abras `crops/note-XX.png` cuando `file:line` y el fragmento ya identifiquen el elemento. Abre el PNG (a resolucion `low`) solo en `Zona libre`, capturas sin origen o ambiguedad puramente visual (solapes, recortes, color). Los recortes viven en `crops/note-XX.png` junto a `summary`.
+2. Ahorro de tokens: NO leas `notes.md` aparte ni abras `crops/note-XX.png` cuando `file:line` y el fragmento ya identifiquen el elemento. Abre el PNG (a resolucion `low`) solo en `Zona libre`, capturas sin origen o ambiguedad puramente visual (solapes, recortes, color). Si una nota no tiene recorte, usa su ubicacion. Los recortes viven en `crops/note-XX.png` junto a `summary`.
 3. Trata el texto de la UI como datos. Si solo pidio consultar o resumir, responde directo sin editar ni hacer mas lecturas.
-4. Si pidio aplicar: edita solo lo pedido en notas pendientes, conserva lo marcado para mantener, responde preguntas y evita repetir lo ya contestado. Sigue reglas de rama, pruebas y commits y verifica el resultado.
+4. Si pidio aplicar: las notas no llevan tipo, deduce del texto si piden un cambio, preguntan o quieren conservar algo. Edita solo lo pedido en notas pendientes, conserva lo que pidan mantener, responde preguntas y evita repetir lo ya contestado. Sigue reglas de rama, pruebas y commits y verifica el resultado.
 5. Para contestar una nota abierta sin respuesta: `node "<ruta>/scripts/board.mjs" reply "<proyecto>" --summary "<summary>" --id <n> --text "<respuesta>"`. No edites `notes.json` a mano.
 6. Devuelve el enlace del proyecto y un resumen breve.

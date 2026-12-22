@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import fs from "node:fs";
+import { clean, legacyType } from "./text.js";
 export const read = (file) => JSON.parse(fs.readFileSync(file));
 export function tree(base, key) {
   const file = base + "screens/" + key + ".elements.json";
@@ -21,12 +22,6 @@ export function colors(data, index) {
   }
   return { sample: hex(index * 3), dominant };
 }
-export const clean = (value, max = 60) =>
-  String(value || "")
-    .replace(/[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
 const label = (e) =>
   [
     e.source
@@ -38,8 +33,7 @@ const label = (e) =>
   ]
     .filter(Boolean)
     .join(" ");
-export async function enrich(base, screen, n, preview) {
-  const { width: w, height: h, key } = screen;
+function geometry({ width: w, height: h }, n) {
   const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
   const x = clamp(n.bounds.x, w - 1),
     y = clamp(n.bounds.y, h - 1);
@@ -47,7 +41,12 @@ export async function enrich(base, screen, n, preview) {
     height = clamp(n.bounds.height, h - y) || 1;
   const px = x + clamp(n.point.x - x, width - 1),
     py = y + clamp(n.point.y - y, height - 1);
-  const image = sharp(preview?.image || base + "screens/" + key + ".png")
+  return { x, y, width, height, px, py };
+}
+export async function crop(base, screen, n, source) {
+  const { width: w, height: h } = screen;
+  const { x, y, width, height, px, py } = geometry(screen, n);
+  const image = sharp(source)
     .flatten({ background: "white" })
     .toColourspace("srgb");
   const area =
@@ -60,7 +59,7 @@ export async function enrich(base, screen, n, preview) {
         }
       : { left: x, top: y, width, height };
   const data = await image.clone().extract(area).raw().toBuffer();
-  const crop = "crops/note-" + String(n.id).padStart(2, "0") + ".png";
+  const file = "crops/note-" + String(n.id).padStart(2, "0") + ".png";
   const left = Math.max(0, x - 64),
     top = Math.max(0, y - 64),
     cw = Math.min(w - left, width + 128),
@@ -91,12 +90,22 @@ export async function enrich(base, screen, n, preview) {
     .extract({ left, top, width: cw, height: ch })
     .composite([{ input: Buffer.from(svg) }])
     .png({ compressionLevel: 9, palette: true })
-    .toFile(base + crop);
-  const all = preview?.elements || tree(base, key),
-    element = all[n.index] || null,
+    .toFile(base + file);
+  return {
+    crop: file,
+    ...colors(data, (py - area.top) * area.width + px - area.left),
+  };
+}
+export function lineage(all, index) {
+  const element = all[index] || null,
     parents = [];
   for (let e = element; e && e.parent != null; e = all[e.parent])
     parents.push(all[e.parent]);
+  return { element, parents };
+}
+export function describe(screen, n, { element, parents }) {
+  const { width: w, height: h } = screen;
+  const { x, y, width, height, px, py } = geometry(screen, n);
   const region =
     ["arriba", "en el centro", "abajo"][Math.floor((py / h) * 3)] +
     ", " +
@@ -127,8 +136,13 @@ export async function enrich(base, screen, n, preview) {
     element,
     parents,
     context,
-    crop,
-    ...colors(data, (py - area.top) * area.width + px - area.left),
+  };
+}
+export async function enrich(base, screen, n) {
+  const image = base + "screens/" + screen.key + ".png";
+  return {
+    ...describe(screen, n, lineage(tree(base, screen.key), n.index)),
+    ...(await crop(base, screen, n, image)),
   };
 }
 export function markdown(round, notes, options = {}) {
@@ -136,7 +150,9 @@ export function markdown(round, notes, options = {}) {
     n.screen + " / " + n.variant + (n.part > 1 ? " / tramo " + n.part : "");
   const out = ["# " + round.description, round.id + " | " + round.date, ""];
   const active = (n) => n.status === "No resuelta";
-  const pending = notes.filter(active);
+  const pending = notes.filter(
+    (n) => active(n) && (!options.pendingOnly || !n.review),
+  );
   const closed = notes.filter((n) => !active(n));
   if (notes.length) {
     out.push("## Resumen");
@@ -176,9 +192,14 @@ export function markdown(round, notes, options = {}) {
       .join(" | ");
     out.push(
       "",
-      "### " + n.id + ". [" + n.type + "] " + title(n),
+      "### " + n.id + ". " + legacyType(n) + title(n),
       n.text,
       "- " + meta,
+      ...(n.targets || []).map(
+        (t) =>
+          "- Tambien: " +
+          (t.element ? label(t.element) : JSON.stringify(t.point)),
+      ),
       ...(n.agent_reply ? ["- Respuesta: " + n.agent_reply] : []),
     );
   }

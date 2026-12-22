@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { elements } from "../android.js";
-import { clean, colors, markdown } from "../notes.js";
+import { colors, markdown } from "../notes.js";
+import { clean } from "../text.js";
+import { data, migrate } from "../folder.js";
+import { locate } from "../live/browser.js";
+import { combo, search } from "../public/commands.js";
 test("arbol escalado con recorte, giro, entidades y nodos vacios", () => {
   const tree = elements(
     '<hierarchy><node bounds="[-5,0][300,120]"><node bounds="[20,10][50,40]" text="A &amp; B &#225;"/><node bounds="invalid"/><node bounds="[4,2][1,0]"/></node></hierarchy>',
@@ -71,8 +75,8 @@ test("clean quita glifos PUA y saltos y board notes devuelve snippet compacto", 
       path.join(root, "src/App.tsx"),
       "export function App() {\n  return (\n    <button>Guardar</button>\n  );\n}\n",
     );
-    const live = path.join(root, ".ui-review/live");
-    const extra = path.join(root, ".ui-review/rounds/ejemplo");
+    const live = path.join(root, ".be-designer/live");
+    const extra = path.join(root, ".be-designer/rounds/ejemplo");
     fs.mkdirSync(live, { recursive: true });
     fs.mkdirSync(extra, { recursive: true });
     fs.writeFileSync(path.join(live, "repo.json"), JSON.stringify({ root }));
@@ -140,9 +144,7 @@ test("clean quita glifos PUA y saltos y board notes devuelve snippet compacto", 
     const brief = execFileSync(process.execPath, [board, "notes", root], {
       encoding: "utf8",
     });
-    assert.ok(
-      brief.includes("#1 [No me gusta] Inicio (claro 1.0): Cambiar color"),
-    );
+    assert.ok(brief.includes("#1 Inicio (claro 1.0): Cambiar color"));
     assert.ok(brief.includes('loc: button src/App.tsx:3 "Guardar"'));
     assert.match(brief, /3>\s+<button>Guardar<\/button>/);
     assert.ok(!brief.includes("Ya cerrada"));
@@ -159,4 +161,83 @@ test("clean quita glifos PUA y saltos y board notes devuelve snippet compacto", 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+test("la carpeta antigua se migra con sus notas y queda fuera de git", () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "be-designer-folder-"));
+  try {
+    fs.mkdirSync(path.join(cwd, ".ui-review/live"), { recursive: true });
+    fs.writeFileSync(path.join(cwd, ".ui-review/live/notes.json"), "{}");
+    fs.writeFileSync(path.join(cwd, ".gitignore"), "dist/");
+    assert.equal(data(cwd), path.join(cwd, ".ui-review"));
+    assert.equal(migrate(cwd), path.join(cwd, ".be-designer"));
+    assert.ok(fs.existsSync(path.join(cwd, ".be-designer/live/notes.json")));
+    assert.ok(!fs.existsSync(path.join(cwd, ".ui-review")));
+    migrate(cwd);
+    assert.equal(
+      fs.readFileSync(path.join(cwd, ".gitignore"), "utf8"),
+      "dist/\n.be-designer/\n",
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+test("los tipos antiguos solo se conservan si alguien los eligio", () => {
+  const n = {
+    id: 1,
+    screen: "Hoy",
+    variant: "claro",
+    text: "Esto",
+    status: "No resuelta",
+    point: { x: 1, y: 2 },
+  };
+  const md = (type) => markdown({ description: "x" }, [{ ...n, type }]);
+  assert.match(md(undefined), /### 1\. Hoy \/ claro/);
+  assert.match(md("No me gusta"), /### 1\. Hoy \/ claro/);
+  assert.match(md("Pregunta"), /### 1\. \[Pregunta\] Hoy/);
+});
+test("las teclas se leen igual con mayusculas y en teclado espanol", () => {
+  const key = (key, extra = {}) => combo({ key, ...extra });
+  assert.equal(key("n"), "N");
+  assert.equal(key("N"), "N");
+  assert.equal(key("A", { shiftKey: true }), "Shift+A");
+  assert.equal(key("?", { shiftKey: true }), "?");
+  assert.equal(key("/", { shiftKey: true }), "/");
+  assert.equal(key("k", { metaKey: true }), "Ctrl+K");
+  assert.equal(key("ArrowUp", { shiftKey: true }), "Shift+ArrowUp");
+  assert.equal(key("\u00a1", { altKey: true, code: "Digit1" }), "Alt+1");
+  assert.equal(
+    key("@", { ctrlKey: true, altKey: true, code: "Digit2" }),
+    "Ctrl+Alt+@",
+  );
+});
+test("el buscador ignora tildes y pone primero lo que empieza igual", () => {
+  const items = [
+    "Nota siguiente",
+    "Cambiar tama\u00f1o",
+    "Siguiente vista",
+  ].map((title) => ({ title }));
+  const titles = (q) => search(items, q).map((i) => i.title);
+  assert.deepEqual(titles("tamano"), ["Cambiar tama\u00f1o"]);
+  assert.deepEqual(titles("sig"), ["Siguiente vista", "Nota siguiente"]);
+  assert.deepEqual(titles("vista sig"), ["Siguiente vista"]);
+  assert.equal(titles("").length, 3);
+  assert.equal(titles("zzz").length, 0);
+});
+test("el recorte sigue al elemento si se ha movido y avisa si ya no esta", () => {
+  const box = (text, y) => ({
+    text,
+    source: { file: "a.tsx", line: 1, component: "Text" },
+    occurrence: 0,
+    bounds: { x: 0, y, width: 100, height: 20 },
+  });
+  const note = {
+    index: 0,
+    element: box("Hola", 0),
+    bounds: { x: 0, y: 0, width: 100, height: 20 },
+    point: { x: 10, y: 5 },
+  };
+  const found = locate([box("Nuevo", 0), box("Hola", 40)], note);
+  assert.equal(found.bounds.y, 40);
+  assert.deepEqual(found.point, { x: 10, y: 45 });
+  assert.throws(() => locate([box("Nuevo", 0)], note), /no aparece/);
 });

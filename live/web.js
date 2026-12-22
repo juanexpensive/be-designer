@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { chromium } from "playwright";
+import { settle, warm } from "./browser.js";
 const here = fileURLToPath(new URL(".", import.meta.url));
 
 function routes(root) {
@@ -111,7 +111,7 @@ async function bridgeScript() {
       contents:
         'import { bridge } from "./bridge.js";' +
         'import { info } from "./react-info.js";' +
-        'const start = () => bridge({ root: document.body, info, origin: "__UI_REVIEW_BOARD__" });' +
+        'const start = () => bridge({ root: document.body, info, origin: "__BE_DESIGNER_BOARD__" });' +
         'if (window.parent !== window) document.body ? start() : addEventListener("DOMContentLoaded", start);' +
         "else window.reviewStart = start;",
       resolveDir: here,
@@ -134,19 +134,19 @@ export async function connect(repo, o, base) {
   )
     throw Error("Tamano no valido");
   const script = await bridgeScript();
-  const tag = '<script src="/__ui-review/bridge.js"></script>';
+  const tag = '<script src="/__be-designer/bridge.js"></script>';
   const local = (host) => /^(?:127\.0\.0\.1|localhost):\d+$/.test(host || "");
   const own = (value) =>
     value === origin || value === origin.replace("127.0.0.1", "localhost");
   const proxy = http.createServer((req, res) => {
     if (!local(req.headers.host)) return res.writeHead(403).end();
-    if (req.url === "/__ui-review/bridge.js") {
+    if (req.url === "/__be-designer/bridge.js") {
       res.writeHead(200, {
         "Content-Type": "text/javascript",
         "Cache-Control": "no-store",
       });
       return res.end(
-        script.replace("__UI_REVIEW_BOARD__", api.board || "null"),
+        script.replace("__BE_DESIGNER_BOARD__", api.board || "null"),
       );
     }
     const headers = {
@@ -250,6 +250,7 @@ export async function connect(repo, o, base) {
     );
   if (!fs.existsSync(base + "notes.md"))
     fs.writeFileSync(base + "notes.md", "# App web\n");
+  warm().catch(() => {});
   const api = {
     board: null,
     root,
@@ -258,42 +259,23 @@ export async function connect(repo, o, base) {
     async revision() {
       return 1;
     },
-    async snapshot(s, action) {
-      const url = new URL(action.url || s.url, origin);
-      if (url.origin !== origin) throw Error("URL ajena a la app");
-      const browser = await chromium.launch();
+    async snapshot(s, note) {
+      const { pathname, search, hash } = new URL(note.url || s.url);
+      const context = await (
+        await warm()
+      ).newContext({ viewport: { width, height } });
       try {
-        return await capture(browser, url, action);
-      } catch (error) {
-        throw Error(
-          "No se pudo abrir la pagina en Chromium para el recorte: " +
-            error.message.split("\n")[0],
-        );
+        const page = await context.newPage();
+        await page.goto(origin + pathname + search + hash, {
+          waitUntil: "load",
+          timeout: 20000,
+        });
+        await page.evaluate(() => window.reviewStart?.());
+        return await settle(page, note, 8000);
       } finally {
-        await browser.close();
+        await context.close();
       }
     },
   };
-  async function capture(browser, url, action) {
-    const page = await browser.newPage({ viewport: { width, height } });
-    await page.goto(url.href, { waitUntil: "load", timeout: 20000 });
-    await page.evaluate(() => window.reviewStart?.());
-    await page.waitForFunction(() => window.reviewTree?.length, null, {
-      timeout: 8000,
-    });
-    await page.evaluate(async (offset) => {
-      await document.fonts.ready;
-      window.scrollPreview(offset);
-    }, action.offset || 0);
-    const elements = await page.evaluate(() => window.reviewTree);
-    const same = (e) =>
-      JSON.stringify(e.source) === JSON.stringify(action.source) &&
-      e.text === action.anchorText;
-    if (action.index != null && !same(elements[action.index] || {})) {
-      const index = elements.findIndex(same);
-      action.index = index >= 0 ? index : null;
-    }
-    return { elements, image: await page.screenshot() };
-  }
   return api;
 }

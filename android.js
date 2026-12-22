@@ -127,7 +127,7 @@ export async function android(o, save) {
       let tree = [];
       for (let j = 0; j < 2 && !tree.length; j++) {
         const file =
-          "/sdcard/ui-review-" + process.pid + "-" + i + "-" + j + ".xml";
+          "/sdcard/be-designer-" + process.pid + "-" + i + "-" + j + ".xml";
         try {
           await shell("uiautomator", "dump", file);
           tree = elements(await adb("exec-out", "cat", file), w, h, size);

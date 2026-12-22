@@ -4,14 +4,16 @@ import readline from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 
 const rules =
-  "Eres el agente de UI Review. Cambia solo lo que se pide en el codigo de este proyecto. " +
+  "Eres el agente de Be Designer. Cambia solo lo que se pide en el codigo de este proyecto. " +
   "Reutiliza los estilos, temas, tokens y componentes que ya existan. " +
   "No ejecutes git, no instales paquetes y no arranques servidores. " +
+  "Las notas no llevan tipo: deduce del texto si piden un cambio, preguntan algo o quieren conservar lo que hay. " +
+  "Si es una pregunta, respondela sin editar. " +
   "Termina con una o dos frases en espanol que digan que archivos cambiaste.";
 
 const commands = {
   claude: (session, folder) => [
-    process.env.UI_REVIEW_CLAUDE || "claude",
+    process.env.BE_DESIGNER_CLAUDE || "claude",
     "-p",
     "--output-format",
     "stream-json",
@@ -25,7 +27,7 @@ const commands = {
     ...(session ? ["--resume", session] : []),
   ],
   codex: (session) => [
-    process.env.UI_REVIEW_CODEX || "codex",
+    process.env.BE_DESIGNER_CODEX || "codex",
     "exec",
     "--json",
     "--skip-git-repo-check",
@@ -79,8 +81,14 @@ function dirty(top) {
   );
 }
 
-const content = (top, file) =>
-  fs.readFileSync(path.join(top, file), { throwIfNoEntry: false }) ?? null;
+function content(top, file) {
+  try {
+    return fs.readFileSync(path.join(top, file));
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+}
 const same = (a, b) => (a && b ? a.equals(b) : a === b);
 
 function short(root, input = {}) {
@@ -181,6 +189,10 @@ export function agent(root, folder) {
     events: [],
     undo: null,
   };
+  const queue = [],
+    history = new Map();
+  let serial = 0,
+    stopped = false;
   let child = null;
   function push(kind, text) {
     state.events.push({ kind, text: String(text).slice(0, 4000) });
@@ -195,21 +207,38 @@ export function agent(root, folder) {
         session: !!state.session,
         total: state.events.length,
         events: state.events.slice(since),
+        queue: queue.map(({ id, request }) => ({
+          id,
+          title: request.slice(0, 100),
+        })),
+        history: [...history.keys()],
         undo: state.undo ? state.undo.files.length : 0,
         git: !!top,
       };
     },
     reset() {
       if (state.running) throw Error("El agente esta trabajando");
+      history.clear();
       Object.assign(state, { session: null, events: [], undo: null });
     },
+    drop(id) {
+      const index = queue.findIndex((q) => q.id === id);
+      if (index >= 0) queue.splice(index, 1);
+    },
     stop() {
+      queue.length = 0;
+      stopped = true;
       if (child) kill(child);
     },
-    start(name, request) {
-      if (state.running) throw Error("El agente esta trabajando");
+    start(name, request, done) {
       if (!Object.hasOwn(commands, name)) throw Error("Agente no valido");
       if (!String(request || "").trim()) throw Error("Falta la peticion");
+      if (state.running) {
+        queue.push({ id: ++serial, name, request, done });
+        return;
+      }
+      stopped = false;
+      const start = state.events.length;
       if (name !== state.agent) state.session = null;
       state.agent = name;
       const before = new Map();
@@ -221,7 +250,6 @@ export function agent(root, folder) {
       );
       push("user", request.trim());
       state.running = true;
-      state.undo = null;
       child = spawn([command, ...args].join(" "), {
         cwd: root,
         shell: true,
@@ -240,14 +268,31 @@ export function agent(root, folder) {
           parse(JSON.parse(line), push, run, root);
         } catch {}
       });
-      child.on("close", (code) => {
+      child.on("close", async (code) => {
         try {
+          if (stopped || code !== 0) run.ok = false;
           finish(code);
+          if (run.ok && done) {
+            const events = state.events.slice(start);
+            await done(
+              events.findLast((e) => e.kind === "text")?.text ||
+                events.find((e) => e.kind === "files")?.text ||
+                "Ejecucion terminada sin resumen. Comprueba los cambios.",
+            );
+          }
         } catch (error) {
           push("error", error.message);
         }
         push(run.ok ? "done" : "stopped", run.ok ? "Terminado" : "Detenido");
         state.running = false;
+        while (queue.length && !state.running) {
+          const next = queue.shift();
+          try {
+            this.start(next.name, next.request, next.done);
+          } catch (e) {
+            push("error", e.message);
+          }
+        }
       });
       function finish(code) {
         child = null;
@@ -271,11 +316,18 @@ export function agent(root, folder) {
             state.undo = {
               files: changed.map((f) => ({
                 file: f,
-                before: before.has(f) ? before.get(f) : undefined,
+                before: before.has(f)
+                  ? before.get(f)
+                  : git(top, ["ls-files", "-z", "--", f]).length
+                    ? git(top, ["show", ":" + f])
+                    : null,
                 after: content(top, f),
               })),
             };
+            const id = ++serial;
+            history.set(id, state.undo);
             push("files", changed.join("\n"));
+            state.events.at(-1).id = id;
           }
         }
       }
@@ -294,6 +346,7 @@ export function agent(root, folder) {
       if (!dirty(top).length) throw Error("No hay cambios");
       git(top, ["add", "-A"]);
       git(top, ["commit", "-m", message.trim()]);
+      history.clear();
       state.undo = null;
       if (!publish) return "Commit creado";
       let upstream = true;
@@ -305,26 +358,23 @@ export function agent(root, folder) {
       git(top, upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]);
       return "Commit creado y enviado";
     },
-    undo() {
+    undo(id) {
       if (state.running) throw Error("El agente esta trabajando");
-      if (!state.undo) throw Error("No hay cambios que deshacer");
+      const snapshot = id == null ? state.undo : history.get(id);
+      if (!snapshot) throw Error("No hay cambios que deshacer");
       const kept = [];
-      for (const { file, before, after } of state.undo.files) {
+      for (const { file, before, after } of snapshot.files) {
         const full = path.join(top, file);
         if (!same(after, content(top, file))) {
           kept.push(file);
           continue;
         }
-        if (before === undefined)
-          try {
-            fs.writeFileSync(full, git(top, ["show", "HEAD:" + file]));
-          } catch {
-            fs.rmSync(full, { force: true });
-          }
-        else if (before === null) fs.rmSync(full, { force: true });
+        if (before === null) fs.rmSync(full, { force: true });
         else fs.writeFileSync(full, before);
       }
-      state.undo = null;
+      for (const [key, value] of history)
+        if (value === snapshot) history.delete(key);
+      state.undo = Array.from(history.values()).at(-1) || null;
       push(
         "undo",
         kept.length

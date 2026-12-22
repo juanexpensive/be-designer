@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test, workspace, watchPage } from "../testing.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -51,6 +51,7 @@ async function browse(t, origin) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const p = await browser.newPage({ viewport: { width: 1366, height: 920 } });
+  watchPage(t, p);
   p.setDefaultTimeout(9000);
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
@@ -62,8 +63,7 @@ test(
   "agente desde el tablero: estilo, capas, nota, deshacer y commit",
   { timeout: 60000 },
   async (t) => {
-    fs.mkdirSync("output", { recursive: true });
-    const cwd = fs.mkdtempSync(process.cwd() + "/output/studio-");
+    const cwd = workspace(t, "studio");
     console.log(cwd);
     const card = cwd + "/Card.tsx";
     const original =
@@ -74,14 +74,17 @@ test(
     git("init", "-q");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "Test");
-    fs.writeFileSync(cwd + "/.gitignore", ".ui-review/\nagent.log\nfake.cjs\n");
+    fs.writeFileSync(
+      cwd + "/.gitignore",
+      ".be-designer/\nagent.log\nfake.cjs\n",
+    );
     git("add", "-A");
     git("commit", "-qm", "inicio");
     fs.mkdirSync(cwd + "/inner");
     execFileSync("git", ["init", "-q"], { cwd: cwd + "/inner" });
     fs.writeFileSync(cwd + "/inner/a.txt", "x");
     const origin = await server(t, ["live", cwd, "--entry", "Card.tsx"], cwd, {
-      UI_REVIEW_CLAUDE: '"' + process.execPath + '" "' + cwd + '/fake.cjs"',
+      BE_DESIGNER_CLAUDE: '"' + process.execPath + '" "' + cwd + '/fake.cjs"',
     });
     const { p, errors } = await browse(t, origin);
     const frame = p.frameLocator("iframe");
@@ -95,12 +98,15 @@ test(
     assert.match(await p.innerText("#source"), /Card\.tsx:2/);
     await p.click("#cancel");
 
-    await p.selectOption("#mode", "Estilo");
+    await p.keyboard.press("s");
     const r = await text.boundingBox();
     await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
     await p.waitForSelector("#f-fontSize");
     assert.match(await p.innerText("#style-target"), /Card\.tsx:2/);
-    await p.fill("#f-fontSize", "31px");
+    await p.fill("#f-fontSize", "20px");
+    await p.press("#f-fontSize", "Shift+ArrowUp");
+    await p.press("#f-fontSize", "ArrowUp");
+    assert.equal(await p.inputValue("#f-fontSize"), "31px");
     await p.press("#f-fontSize", "Enter");
     await until(
       async () =>
@@ -131,7 +137,7 @@ test(
     assert.equal(git("status", "--porcelain"), "?? inner/\n?? usuario.txt");
     await text.waitFor();
 
-    await p.selectOption("#mode", "Elemento");
+    await p.click('#tools [data-tool="element"]');
     await p.click("#tab-notes");
     const b = await text.boundingBox();
     await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
@@ -141,9 +147,13 @@ test(
       () => document.querySelectorAll(".event.done").length === 2,
     );
     assert.match(log(), /--resume sesion-1/);
-    assert.match(log(), /#1 \[No me gusta\][\s\S]*Cambiar el titulo/);
+    assert.match(log(), /#1 Card\.tsx \/ claro[^\n]*Cambiar el titulo/);
     assert.match(log(), /Recorte: .*crops\/note-01\.png/);
 
+    await p.click("#tab-notes");
+    await p.waitForSelector("article .reply");
+    assert.match(await p.innerText("article .reply"), /He cambiado Card/);
+    await p.click("#tab-agent");
     fs.rmSync(cwd + "/inner", { recursive: true, force: true });
     await p.click("#commit");
     await p.waitForSelector("#git[open]");
@@ -165,8 +175,7 @@ test(
   "app web en vivo por proxy con componentes React",
   { timeout: 60000 },
   async (t) => {
-    fs.mkdirSync("output", { recursive: true });
-    const cwd = fs.mkdtempSync(process.cwd() + "/output/web-");
+    const cwd = workspace(t, "web");
     const bundle = (
       await build({
         stdin: {
@@ -194,7 +203,7 @@ test(
         "X-Frame-Options": "DENY",
       });
       res.end(
-        '<!doctype html><html><head><title>App</title></head><body style="margin:0;font:16px sans-serif"><div id="root"></div><script src="/app.js"></script></body></html>',
+        '<!doctype html><html><head><title>App</title><style>:root{--accent:#0f00bb}</style></head><body style="margin:0;font:16px sans-serif"><div id="root"></div><script src="/app.js"></script></body></html>',
       );
     });
     app.listen(0, "127.0.0.1");
@@ -220,19 +229,34 @@ test(
     await p.fill("#text", "Boton mas grande");
     await p.click("#note-form .primary");
     await p.waitForSelector("article .location");
+    await p.request.get(origin + "/notes?r=@live&wait=1");
     const note = JSON.parse(
-      fs.readFileSync(cwd + "/.ui-review/live/notes.json"),
+      fs.readFileSync(cwd + "/.be-designer/live/notes.json"),
     ).notes[0];
     assert.equal(note.element.selector, "#enviar");
     assert.ok(note.element.components.includes("Card"));
     assert.match(note.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-    assert.ok(fs.existsSync(cwd + "/.ui-review/live/crops/note-01.png"));
+    assert.ok(fs.existsSync(cwd + "/.be-designer/live/crops/note-01.png"));
 
-    await p.selectOption("#mode", "Estilo");
+    await p.keyboard.press("s");
     await until(async () => {
       await p.mouse.click(r.x + 5, r.y + 5);
       return p.locator("#f-backgroundColor").isVisible();
     });
+    assert.equal(
+      await p
+        .locator("#f-backgroundColor-tokens option")
+        .first()
+        .getAttribute("value"),
+      "var(--accent)",
+    );
+    await p.fill("#f-backgroundColor", "var(--accent)");
+    await p.press("#f-backgroundColor", "Enter");
+    await until(
+      async () =>
+        (await send.evaluate((el) => getComputedStyle(el).backgroundColor)) ===
+        "rgb(15, 0, 187)",
+    );
     await p.fill("#f-backgroundColor", "rgb(200, 0, 0)");
     await p.press("#f-backgroundColor", "Enter");
     await until(
@@ -248,3 +272,89 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test("una pantalla rota deja anotar las demas", async (t) => {
+  const cwd = workspace(t, "isolate");
+  const icons =
+    "mobile/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/";
+  function put(file, text = "") {
+    fs.mkdirSync(cwd + "/" + file.slice(0, file.lastIndexOf("/")), {
+      recursive: true,
+    });
+    fs.writeFileSync(cwd + "/" + file, text);
+  }
+  put("mobile/package.json", '{"name":"teseo-mobile"}');
+  for (const w of ["Regular", "Medium", "SemiBold", "Bold"])
+    put("mobile/android/app/src/main/assets/fonts/Lexend-" + w + ".ttf");
+  put(icons + "Fonts/MaterialCommunityIcons.ttf");
+  put(icons + "glyphmaps/MaterialCommunityIcons.json", "{}");
+  put(
+    "mobile/src/screens/HomeScreen.tsx",
+    "export function HomeScreen(){return <div>Disponible</div>}",
+  );
+  put(
+    "mobile/src/screens/BrokenScreen.tsx",
+    'import {missing} from "react-native";export function BrokenScreen(){return missing()}',
+  );
+  const origin = await server(t, ["live", cwd], cwd);
+  const { p } = await browse(t, origin);
+  await p.waitForSelector("#layers button");
+  await p.locator("nav button").nth(4).click();
+  await p.waitForSelector('#notice:has-text("missing")');
+  assert.match(await p.innerText("#notice"), /BrokenScreen/);
+  await p.locator("nav button").first().click();
+  await p.waitForSelector("#layers button");
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("1");
+  await p.waitForSelector("article .location");
+});
+
+test("cola, parada y deshacer por ejecucion conservan ediciones posteriores", async (t) => {
+  const cwd = workspace(t, "history");
+  const git = (...args) => execFileSync("git", args, { cwd });
+  git("init", "-q");
+  fs.writeFileSync(
+    cwd + "/fake.cjs",
+    `
+ const fs=require("node:fs")
+ let input=""
+ process.stdin.on("data",d=>input+=d).on("end",()=>{
+ const file=input.trim().split("\\n").at(-1)+".txt"
+ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,350);fs.writeFileSync(file,"cambio")
+ console.log(JSON.stringify({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:process.cwd()+"/"+file}}]}}))
+ console.log(JSON.stringify({type:"result",is_error:false}))
+ })
+ `,
+  );
+  const origin = await server(t, ["open"], cwd, {
+    BE_DESIGNER_CLAUDE: '"' + process.execPath + '" "' + cwd + '/fake.cjs"',
+  });
+  const run = async (kind, prompt, id) => {
+    const res = await fetch(origin + "/agent", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ kind, prompt, id, agent: "claude" }),
+    });
+    assert.ok(res.ok, await res.clone().text());
+    return res.json();
+  };
+  const view = async () => (await fetch(origin + "/agent")).json();
+  await run("start", "uno");
+  await run("start", "dos");
+  const state = await run("start", "tres");
+  await run("drop", null, state.queue.at(-1).id);
+  await until(async () => !(await view()).running);
+  assert.equal(fs.existsSync(cwd + "/tres.txt"), false);
+  const [first, second] = (await view()).history;
+  assert.ok(first && second);
+  await run("undo", null, first);
+  assert.equal(fs.existsSync(cwd + "/uno.txt"), false);
+  fs.writeFileSync(cwd + "/dos.txt", "manual");
+  const result = await run("undo", null, second);
+  assert.match(result.events.at(-1).text, /dos.txt/);
+  assert.equal(fs.readFileSync(cwd + "/dos.txt", "utf8"), "manual");
+  await run("start", "cuatro");
+  await run("start", "cinco");
+  assert.deepEqual((await run("stop")).queue, []);
+  await until(async () => !(await view()).running);
+});

@@ -1,9 +1,9 @@
 import fs from "node:fs";
 export async function web(o, url, save) {
-  const { chromium } = await import("playwright").catch(() => {
-    throw Error("Instala playwright y Chromium en ui-review");
+  const { launch } = await import("./live/browser.js").catch(() => {
+    throw Error("Instala playwright y Chromium en be-designer");
   });
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     const colorScheme = o.dark ? "dark" : "light";
     const page = await browser.newPage({

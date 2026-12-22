@@ -127,6 +127,11 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
       {
         inspected: {
           index,
+          tokens: Object.fromEntries(
+            [...computed]
+              .filter((k) => k.startsWith("--"))
+              .map((k) => [k, computed.getPropertyValue(k).trim()]),
+          ),
           style: Object.fromEntries(
             properties.map((p) => [
               p,
@@ -185,6 +190,41 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
   addEventListener("message", (e) => {
     if (e.source !== parent || (origin !== "*" && e.origin !== origin)) return;
     const d = e.data || {};
+    if (d.freeze) {
+      const copy = document.documentElement.cloneNode(true);
+      const originals = document.querySelectorAll("*");
+      const clones = [copy, ...copy.querySelectorAll("*")];
+      originals.forEach((el, i) => {
+        const clone = clones[i];
+        if (el.scrollTop || el.scrollLeft)
+          clone.setAttribute(
+            "data-review-scroll",
+            el.scrollLeft + "," + el.scrollTop,
+          );
+        if (el instanceof HTMLInputElement)
+          clone.setAttribute("value", el.type === "password" ? "" : el.value);
+        if (el instanceof HTMLInputElement)
+          clone.toggleAttribute("checked", el.checked);
+        if (el instanceof HTMLOptionElement)
+          clone.toggleAttribute("selected", el.selected);
+        if (el instanceof HTMLTextAreaElement) clone.textContent = el.value;
+        if (el instanceof HTMLImageElement && el.currentSrc.startsWith("data:"))
+          clone.src = el.currentSrc;
+      });
+      copy
+        .querySelectorAll("script,iframe,object,embed,link,meta,base,style")
+        .forEach((el) => el.remove());
+      const style = document.createElement("style");
+      style.textContent = Array.from(document.styleSheets, (s) => {
+        try {
+          return Array.from(s.cssRules, (r) => r.cssText).join("\n");
+        } catch {
+          return "";
+        }
+      }).join("\n");
+      copy.querySelector("head").append(style);
+      parent.postMessage({ frozen: d.freeze, html: copy.outerHTML }, origin);
+    }
     if (Number.isFinite(d.offset) && scroller) {
       scroller.scrollTop = d.offset;
       schedule();
@@ -193,6 +233,10 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
     if (d.edit) apply(d.edit);
     if (d.reset) reset();
     if (d.release) chosen = null;
+  });
+  // Con el foco dentro de la app, el tablero no recibe las teclas.
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") parent.postMessage({ escape: true }, origin);
   });
   window.scrollPreview = (y) => {
     scroller.scrollTop = y;

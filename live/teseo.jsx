@@ -47,6 +47,8 @@ export const useSafeAreaInsets = () => ({
   right: 0,
 });
 export const useFocusEffect = (fn) => React.useEffect(fn, [fn]);
+const navigation = { navigate: noop, goBack: noop, setOptions: noop };
+export const useNavigation = () => navigation;
 export function noop() {}
 export const usePreventRemove = noop;
 export const setStatusBarStyle = noop,
@@ -225,7 +227,7 @@ export const props = {
     user: { id: "demo", username: "Demo", employeeId: "001" },
     company: { id: "demo", code: "RAIDESA", name: "RAIDESA" },
   },
-  navigation: { navigate: noop, goBack: noop, setOptions: noop },
+  navigation,
   route: { params: { workOrder: order, id: 1 } },
   onLogout: noop,
   onPasswordChanged: noop,

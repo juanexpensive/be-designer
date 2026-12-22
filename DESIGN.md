@@ -1,1 +1,3 @@
 Tablero en tres columnas inspirado en Crayons. Texto y accion principal en azul marino #12344d, seleccion y pines en #2c5cc5, lienzo gris #f5f7f9. Tipografia del sistema, controles de 34 px con radio de 4 px. La captura ocupa el centro y las notas muestran el color muestreado. Tema oscuro equivalente.
+
+El editor de notas flota junto al elemento y nunca lo tapa; no es modal. Las teclas se muestran con <kbd> junto a su accion. Toda accion nueva se declara en `commands` (public/actions.js): de ahi salen el atajo, el buscador y la ayuda. Lo reversible no pide confirmacion: se hace y se ofrece Deshacer.

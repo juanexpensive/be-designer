@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { fork, execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { once } from "node:events";
+import { data, migrate } from "../../../folder.js";
+import { clean, legacyType } from "../../../text.js";
 
 const tool = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (file) =>
@@ -52,8 +54,7 @@ async function check(session, live, web = false) {
 }
 async function start(cwd, args, live, web) {
   const state = path.join(
-    cwd,
-    ".ui-review",
+    data(cwd),
     live ? "live-server.json" : "capture-server.json",
   );
   const current = read(state);
@@ -105,12 +106,6 @@ async function start(cwd, args, live, web) {
     throw error;
   }
 }
-const clean = (value, max = 60) =>
-  String(value || "")
-    .replace(/[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
 function snippet(root, file, line, cache) {
   if (!file || !Number.isInteger(line) || line < 1) return [];
   const full = path.resolve(root, file);
@@ -134,15 +129,15 @@ function snippet(root, file, line, cache) {
   });
 }
 function notes(cwd) {
-  const base = path.join(cwd, ".ui-review");
+  const base = data(cwd);
   return [
     path.join(base, "live"),
     ...directories(path.join(base, "rounds")),
   ].flatMap((folder) => {
-    const data = read(path.join(folder, "notes.json"));
-    if (!data) return [];
+    const saved = read(path.join(folder, "notes.json"));
+    if (!saved) return [];
     const round = read(path.join(folder, "round.json"));
-    const pending = data.notes.filter((n) => n.status === "No resuelta");
+    const pending = saved.notes.filter((n) => n.status === "No resuelta");
     return [
       {
         mode: round ? "captures" : "live",
@@ -153,7 +148,6 @@ function notes(cwd) {
         items: pending,
         pending: pending.map((n) => ({
           id: n.id,
-          type: n.type,
           screen: n.screen,
           answered: !!n.agent_reply,
         })),
@@ -190,16 +184,14 @@ function formatBrief(root, sources, options) {
     const tag = s.mode === "live" ? "@live" : "round:" + s.round;
     out.push(tag + " | " + s.summary);
     for (const n of list) {
-      const answered = n.agent_reply ? " [respondida]" : "";
+      const answered = n.agent_reply ? "[respondida] " : "";
       const variant = (n.variant || "").replace(" / letra ", " ");
       out.push(
         "#" +
           n.id +
-          " [" +
-          n.type +
-          "]" +
-          answered +
           " " +
+          legacyType(n) +
+          answered +
           n.screen +
           (variant ? " (" + variant + ")" : "") +
           ": " +
@@ -251,6 +243,16 @@ function formatBrief(root, sources, options) {
               .join(" | "),
         );
       }
+      for (const t of n.targets || [])
+        out.push(
+          "  tambien: " +
+            JSON.stringify(
+              t.element?.source ||
+                t.element?.selector ||
+                t.element?.text ||
+                t.point,
+            ),
+        );
       if (n.agent_reply) out.push("  reply: " + clean(n.agent_reply, 160));
     }
   }
@@ -303,18 +305,18 @@ async function main() {
   );
   const saved = path.join(project, "last.json");
   const previous = read(saved);
-  const own = path.join(root, ".ui-review");
+  const own = data(root);
   const linked = read(path.join(own, "live/repo.json"));
   const legacy = path.join(output, "teseo");
   const teseo =
     read(path.join(root, "mobile/package.json"))?.name === "teseo-mobile";
   const base =
-    read(path.join(legacy, ".ui-review/live/repo.json"))?.root === root
+    read(path.join(data(legacy), "live/repo.json"))?.root === root
       ? legacy
       : fs.existsSync(own) && (!linked || linked.root === root)
         ? root
         : project;
-  const prior = read(path.join(base, ".ui-review/live/repo.json"));
+  const prior = read(path.join(data(base), "live/repo.json"));
   const entry =
     o.entry ||
     (!teseo &&
@@ -375,13 +377,14 @@ async function main() {
           !!o.url ||
           (!entry && !teseo && !!(scripts.dev || scripts.start)));
       const live = web || (!o.captures && !!(entry || teseo));
-      if (!live && !directories(path.join(cwd, ".ui-review/rounds")).length)
+      const home = migrate(cwd);
+      if (!live && !directories(path.join(home, "rounds")).length)
         throw Error(
           "Sin vista ni capturas. Usa --entry, --web, capture web, capture android o import. Carpeta: " +
             cwd,
         );
-      fs.mkdirSync(path.join(cwd, ".ui-review"), { recursive: true });
-      const config = path.join(cwd, ".ui-review", "config.json");
+      fs.mkdirSync(home, { recursive: true });
+      const config = path.join(home, "config.json");
       if (!fs.existsSync(config))
         fs.writeFileSync(
           config,

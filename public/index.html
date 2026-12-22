@@ -3,42 +3,63 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>UI Review</title>
+  /><title>Be Designer</title>
   <link rel="stylesheet" href="/style.css" />
   <script type="module" src="/app.js"></script>
   <header>
     <strong
-      ><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      ><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
         <path fill="#15b8a6" d="M2 14A12 12 0 0 1 14 2h7L2 21Z" />
         <path fill="#2c5cc5" d="M2 24 24 2h6v7L9 30H2Z" />
         <path fill="#f99c36" d="M12 30 30 12v6a12 12 0 0 1-12 12Z" />
       </svg>
-      UI Review</strong
+      Be Designer</strong
     ><span id="project"></span
     ><select id="round" aria-label="Ronda"></select
+    ><button id="open-palette" title="Buscar o ejecutar (Ctrl+K)">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 5 5" /></svg
+      ><span>Buscar o ejecutar</span><kbd>Ctrl K</kbd></button
     ><span class="space"></span
-    ><button id="theme" title="Cambiar tema">
+    ><button id="open-help" class="icon" aria-label="Atajos" title="Atajos (?)">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2" y="6" width="20" height="12" rx="2" />
+        <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" />
+      </svg></button
+    ><button
+      id="theme"
+      class="icon"
+      aria-label="Cambiar tema"
+      title="Cambiar tema (T)"
+    >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />
       </svg></button
     ><button
       id="copy"
+      class="icon"
       aria-label="Copiar como prompt"
-      title="Copiar como prompt"
+      title="Copiar pendientes como prompt (C)"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="8" y="8" width="13" height="13" rx="2" />
-        <path d="M15 5V3H3v12h2" /></svg
-      >Copiar como prompt</button
-    ><button id="commit" title="Commit y push">
+        <path d="M15 5V3H3v12h2" />
+      </svg></button
+    ><button id="commit" title="Commit y push (G)">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="3.5" />
         <path d="M3 12h5.5m7 0H21" /></svg
-      >Commit</button
-    ><button id="done" class="primary">
+      ><span>Commit</span></button
+    ><button
+      id="pending"
+      class="primary"
+      title="Aplicar todas las notas pendientes (May&uacute;s+A)"
+      disabled
+    >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m4 12 5 5L20 6" /></svg
-      >Listo
+        <path d="M13 2 4 14h7l-1 8 9-12h-7Z" /></svg
+      ><span id="pending-text">Aplicar notas</span>
     </button>
   </header>
   <main>
@@ -54,14 +75,36 @@
     <section>
       <div class="bar">
         <div id="current"><b id="name"></b><small id="size"></small></div>
-        <span class="space"></span
-        ><select id="mode" aria-label="Herramienta">
-          <option>Elemento</option>
-          <option>Punto</option>
-          <option>Rect&aacute;ngulo</option>
-          <option>Usar la app</option>
-          <option>Estilo</option></select
-        ><span id="live" hidden>En vivo</span
+        <span class="space"></span>
+        <div id="tools" role="toolbar" aria-label="Herramienta">
+          <button data-tool="element" aria-pressed="false" title="Elemento (V)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 3 14 8-6 2-2 6Z" /></svg
+            ><span>Elemento</span></button
+          ><button data-tool="point" aria-pressed="false" title="Punto (P)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></svg
+            ><span>Punto</span></button
+          ><button data-tool="area" aria-pressed="false" title="Zona (Z)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4" /></svg
+            ><span>Zona</span></button
+          ><button data-tool="style" aria-pressed="false" title="Estilo (S)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h10m4 0h2M4 17h2m4 0h10" />
+              <circle cx="16" cy="7" r="2" />
+              <circle cx="8" cy="17" r="2" /></svg
+            ><span>Estilo</span></button
+          ><button data-tool="use" aria-pressed="false" title="Usar la app (U)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M9 11V5a2 2 0 0 1 4 0v6l5 1a2 2 0 0 1 2 2v2a5 5 0 0 1-5 5h-2a5 5 0 0 1-4-2l-4-5a1.6 1.6 0 0 1 2-2Z"
+              /></svg
+            ><span>Usar la app</span>
+          </button>
+        </div>
+        <span id="live" hidden>En vivo</span
         ><select id="compare" aria-label="Comparar">
           <option>Actual</option>
           <option>Antes y despu&eacute;s</option>
@@ -83,7 +126,14 @@
         <div id="notice" role="status" hidden></div>
         <div id="canvas"></div>
       </div>
-      <footer id="info"></footer>
+      <footer>
+        <span id="announce" role="status" class="sr"></span
+        ><span id="info"></span><span class="space"></span
+        ><span id="keys" aria-hidden="true"
+          ><kbd>1</kbd>-<kbd>9</kbd> nota r&aacute;pida <kbd>N</kbd> escribir
+          <kbd>&darr;</kbd> recorrer <kbd>?</kbd> atajos</span
+        >
+      </footer>
     </section>
     <aside id="side">
       <div class="tabs" role="tablist" aria-label="Panel">
@@ -134,14 +184,15 @@
           </svg>
           <h3>Sin notas en esta captura</h3>
           <small
-            >Haz clic en un elemento o arrastra para marcar una zona.</small
+            >Haz clic en un elemento y escribe, o se&ntilde;&aacute;lalo y pulsa
+            del <kbd>1</kbd> al <kbd>9</kbd>.</small
           >
         </div>
       </div>
       <div id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
         <p id="style-empty">
-          Elige la herramienta Estilo y pulsa un elemento de la vista en vivo
-          para cambiar sus colores, medidas o texto.
+          Elige la herramienta Estilo (<kbd>S</kbd>) y pulsa un elemento de la
+          vista en vivo para cambiar sus colores, medidas o texto.
         </p>
         <div id="inspector" hidden>
           <small id="style-target" class="location"></small>
@@ -175,9 +226,9 @@
             ><button class="primary" id="send">Enviar</button>
           </div>
         </form>
+        <small id="waiting"></small>
         <div class="bar tools">
-          <button type="button" id="pending">Aplicar pendientes</button
-          ><button type="button" id="undo" disabled>Deshacer</button
+          <button type="button" id="undo" disabled>Deshacer</button
           ><button type="button" id="reset" title="Nueva conversaci&oacute;n">
             Nueva
           </button>
@@ -185,26 +236,63 @@
       </div>
     </aside>
   </main>
-  <dialog id="note" aria-labelledby="heading">
+  <dialog id="note" aria-labelledby="source">
     <form id="note-form">
-      <h2 id="heading"></h2>
-      <small id="source"></small>
-      <label for="type">Tipo de nota</label
-      ><select id="type" aria-label="Tipo"></select
-      ><label for="text">Comentario</label
-      ><textarea
+      <div class="top">
+        <small id="source"></small
+        ><button type="button" id="voice" hidden>Dictar (F8)</button>
+        <button
+          type="button"
+          id="cancel"
+          aria-label="Cancelar"
+          title="Cancelar (Esc)"
+        >
+          &times;
+        </button>
+      </div>
+      <textarea
         id="text"
-        required
-        placeholder="&iquest;Qu&eacute; quieres mantener o cambiar?"
-        rows="5"
+        aria-label="Comentario"
+        placeholder="&iquest;Qu&eacute; cambiar&iacute;as aqu&iacute;?"
+        rows="2"
       ></textarea>
+      <div id="quick" aria-label="Notas r&aacute;pidas"></div>
       <small id="issue" role="alert"></small>
       <div class="bar">
-        <button type="button" id="cancel">Cancelar</button
-        ><button id="save-apply">Guardar y aplicar</button
-        ><button class="primary">Guardar</button>
+        <button
+          id="save-apply"
+          title="Guardar y pedir al agente que la aplique ya"
+        >
+          Aplicar ya <kbd>Ctrl &crarr;</kbd></button
+        ><button
+          class="primary"
+          id="save"
+          title="May&uacute;s+Enter: otra l&iacute;nea"
+        >
+          Guardar <kbd>&crarr;</kbd>
+        </button>
       </div>
     </form>
+  </dialog>
+  <dialog id="palette" aria-label="Buscar o ejecutar">
+    <input
+      id="query"
+      role="combobox"
+      aria-expanded="true"
+      aria-controls="results"
+      aria-label="Buscar o ejecutar"
+      placeholder="Acci&oacute;n, pantalla o nota"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <ul id="results" role="listbox" aria-label="Resultados"></ul>
+  </dialog>
+  <dialog id="help" aria-labelledby="help-heading">
+    <div class="top">
+      <h2 id="help-heading">Atajos</h2>
+      <button type="button" id="help-close" aria-label="Cerrar">&times;</button>
+    </div>
+    <div id="shortcuts"></div>
   </dialog>
   <dialog id="git" aria-labelledby="git-heading">
     <form id="git-form">

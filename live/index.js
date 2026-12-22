@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
-import { chromium } from "playwright";
+import { settle, warm } from "./browser.js";
 import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 
@@ -140,105 +140,123 @@ export async function connect(repo, o, base) {
     version = 0,
     pending;
   async function compile() {
-    const result = await build({
-      absWorkingDir: root,
-      entryPoints: [path.join(here, "render.js")],
-      outfile: "review.js",
-      bundle: true,
-      write: false,
-      metafile: true,
-      logLevel: "silent",
-      jsx: "automatic",
-      jsxDev: true,
-      jsxImportSource: "review",
-      minifyWhitespace: true,
-      keepNames: true,
-      define: { "process.env.NODE_ENV": '"production"', __DEV__: "false" },
-      loader: {
-        ".png": "dataurl",
-        ".jpg": "dataurl",
-        ".svg": "dataurl",
-        ".js": "jsx",
-      },
-      plugins: [
-        {
-          name: "local-views",
-          setup(b) {
-            b.onResolve({ filter: /^review-views$/ }, () => ({
-              path: "views",
-              namespace: "local",
-            }));
-            b.onLoad({ filter: /.*/, namespace: "local" }, () => ({
-              resolveDir: root,
-              contents:
-                views
-                  .map(
-                    ({ file, symbol }, i) =>
-                      "import {" +
-                      symbol +
-                      " as V" +
-                      i +
-                      "} from " +
-                      JSON.stringify("./" + file.replaceAll("\\", "/")),
-                  )
-                  .join("\n") +
-                "\nexport const views=[" +
-                views.map((_, i) => "V" + i).join(",") +
-                "];" +
-                (teseo
-                  ? 'export {props} from "review-mocks"'
-                  : "export const props={}"),
-            }));
-            b.onResolve({ filter: /^review\/jsx-dev-runtime$/ }, () => ({
-              path: path.join(here, "runtime.js"),
-            }));
-            b.onResolve({ filter: /^react-native$/ }, () => ({
-              path: path.join(here, "native.jsx"),
-            }));
-            b.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (a) => ({
-              path: fileURLToPath(import.meta.resolve(a.path)),
-            }));
-            if (teseo) {
-              b.onResolve({ filter: /^repo\// }, (a) => ({
-                path: path.join(root, a.path.slice(5)),
-              }));
-              b.onResolve({ filter: mock }, () => ({
-                path: path.join(here, "teseo.jsx"),
-              }));
-              b.onResolve({ filter: /^review-mocks$/ }, () => ({
-                path: path.join(here, "teseo.jsx"),
-              }));
-              b.onResolve(
-                {
-                  filter:
-                    /^(@react-native-community\/netinfo|react-native-svg|react-native-qrcode-svg)$/,
-                },
-                (a) => ({ path: a.path, namespace: "native" }),
-              );
-              b.onLoad({ filter: /.*/, namespace: "native" }, (a) => ({
-                resolveDir: here,
-                contents:
-                  a.path === "react-native-svg"
-                    ? 'export {Svg as default,G,Path,Circle} from "review-mocks"'
-                    : a.path === "react-native-qrcode-svg"
-                      ? 'export {QRCode as default} from "review-mocks"'
-                      : 'export {network as default} from "review-mocks"',
-              }));
-            }
-          },
+    const failures = new Map();
+    const make = (selected) =>
+      build({
+        absWorkingDir: root,
+        entryPoints: [path.join(here, "render.js")],
+        outfile: "review.js",
+        bundle: true,
+        write: false,
+        metafile: true,
+        logLevel: "silent",
+        jsx: "automatic",
+        jsxDev: true,
+        jsxImportSource: "review",
+        minifyWhitespace: true,
+        keepNames: true,
+        define: { "process.env.NODE_ENV": '"production"', __DEV__: "false" },
+        loader: {
+          ".png": "dataurl",
+          ".jpg": "dataurl",
+          ".svg": "dataurl",
+          ".js": "jsx",
         },
-      ],
-    });
+        plugins: [
+          {
+            name: "local-views",
+            setup(b) {
+              b.onResolve({ filter: /^review-views$/ }, () => ({
+                path: "views",
+                namespace: "local",
+              }));
+              b.onLoad({ filter: /.*/, namespace: "local" }, () => ({
+                resolveDir: root,
+                contents:
+                  views
+                    .map(({ file, symbol }, i) =>
+                      !selected.has(i)
+                        ? ""
+                        : "import {" +
+                          symbol +
+                          " as V" +
+                          i +
+                          "} from " +
+                          JSON.stringify("./" + file.replaceAll("\\", "/")),
+                    )
+                    .join("\n") +
+                  "\nexport const views=[" +
+                  views
+                    .map((_, i) =>
+                      selected.has(i)
+                        ? "V" + i
+                        : "()=>{throw Error(" +
+                          JSON.stringify(failures.get(i)) +
+                          ")}",
+                    )
+                    .join(",") +
+                  "];" +
+                  (teseo
+                    ? 'export {props} from "review-mocks"'
+                    : "export const props={}"),
+              }));
+              b.onResolve({ filter: /^review\/jsx-dev-runtime$/ }, () => ({
+                path: path.join(here, "runtime.js"),
+              }));
+              b.onResolve({ filter: /^react-native$/ }, () => ({
+                path: path.join(here, "native.jsx"),
+              }));
+              b.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (a) => ({
+                path: fileURLToPath(import.meta.resolve(a.path)),
+              }));
+              if (teseo) {
+                b.onResolve({ filter: /^repo\// }, (a) => ({
+                  path: path.join(root, a.path.slice(5)),
+                }));
+                b.onResolve({ filter: mock }, () => ({
+                  path: path.join(here, "teseo.jsx"),
+                }));
+                b.onResolve({ filter: /^review-mocks$/ }, () => ({
+                  path: path.join(here, "teseo.jsx"),
+                }));
+                b.onResolve(
+                  {
+                    filter:
+                      /^(@react-native-community\/netinfo|react-native-svg|react-native-qrcode-svg)$/,
+                  },
+                  (a) => ({ path: a.path, namespace: "native" }),
+                );
+                b.onLoad({ filter: /.*/, namespace: "native" }, (a) => ({
+                  resolveDir: here,
+                  contents:
+                    a.path === "react-native-svg"
+                      ? 'export {Svg as default,G,Path,Circle} from "review-mocks"'
+                      : a.path === "react-native-qrcode-svg"
+                        ? 'export {QRCode as default} from "review-mocks"'
+                        : 'export {network as default} from "review-mocks"',
+                }));
+              }
+            },
+          },
+        ],
+      });
+    const result = await isolate(views, make, failures);
     bundle = result.outputFiles.find((f) => f.path.endsWith(".js")).text;
     styles =
       result.outputFiles.find((f) => f.path.endsWith(".css"))?.text || "";
-    inputs = Object.keys(result.metafile.inputs)
+    inputs = [
+      ...new Set([
+        ...Object.keys(result.metafile.inputs),
+        ...views.map((v) => v.file),
+      ]),
+    ]
       .filter((f) => !f.includes("node_modules") && !f.includes(":"))
       .map((f) => path.resolve(root, f))
       .map((f) => [f, fs.statSync(f).mtimeMs]);
     version++;
   }
   await compile();
+  warm().catch(() => {});
   function html(s) {
     return (
       "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\"><style>body{margin:0;background:" +
@@ -269,37 +287,48 @@ export async function connect(repo, o, base) {
       }
       return version;
     },
-    async snapshot(s, action) {
-      if (action.version !== version)
-        throw Error("Vista modificada. Recarga antes de guardar.");
-      const browser = await chromium.launch();
+    async snapshot(s, note) {
+      const context = await (
+        await warm()
+      ).newContext({
+        viewport: { width, height },
+        offline: true,
+        serviceWorkers: "block",
+      });
       try {
-        const page = await browser.newPage({
-          viewport: { width, height },
-          offline: true,
-          serviceWorkers: "block",
-        });
+        const page = await context.newPage();
         await page.route("**/*", (route) => route.abort());
         await page.setContent(html(s));
-        await page.waitForFunction(() => window.reviewTree?.length, null, {
-          timeout: 5000,
-        });
-        await page.evaluate(async (offset) => {
-          await document.fonts.ready;
-          window.scrollPreview(offset);
-        }, action.offset);
-        const elements = await page.evaluate(() => window.reviewTree);
-        if (
-          action.index != null &&
-          (JSON.stringify(elements[action.index]?.source) !==
-            JSON.stringify(action.source) ||
-            elements[action.index]?.text !== action.anchorText)
-        )
-          throw Error("El componente ha cambiado. Vuelve a seleccionarlo.");
-        return { elements, image: await page.screenshot() };
+        return await settle(page, note, 5000);
       } finally {
-        await browser.close();
+        await context.close();
       }
     },
   };
+}
+
+async function isolate(views, make, failures) {
+  const selected = new Set(views.keys());
+  try {
+    return await make(selected);
+  } catch (error) {
+    if (views.length === 1) throw error;
+    for (const i of selected) {
+      try {
+        await make(new Set([i]));
+      } catch (e) {
+        const detail = e.errors?.[0];
+        failures.set(
+          i,
+          views[i].file +
+            " / " +
+            (detail?.location?.file || "") +
+            " " +
+            (detail?.text || e.message),
+        );
+        selected.delete(i);
+      }
+    }
+    return make(selected);
+  }
 }

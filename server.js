@@ -375,6 +375,12 @@ export async function start(cmd, o, dir, rounds, config, live) {
                       text:
                         text
                           .split("\n")
+                          .map((line) =>
+                            line
+                              .replace(/^\s*(?:[-*+]\s+)?(?:\*\*)?/, "")
+                              .replace(/\*\*\s*:/, ":")
+                              .replace(/:\*\*/, ":"),
+                          )
                           .find((line) => line.startsWith("#" + n.id + ":"))
                           ?.split(":")
                           .slice(1)

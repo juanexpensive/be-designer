@@ -13,7 +13,7 @@ const rules =
 
 const commands = {
   claude: (session, folder) => [
-    process.env.BE_DESIGNER_CLAUDE || "claude",
+    process.env.BE_DESIGNER_CLAUDE || process.env.UI_REVIEW_CLAUDE || "claude",
     "-p",
     "--output-format",
     "stream-json",
@@ -27,7 +27,7 @@ const commands = {
     ...(session ? ["--resume", session] : []),
   ],
   codex: (session) => [
-    process.env.BE_DESIGNER_CODEX || "codex",
+    process.env.BE_DESIGNER_CODEX || process.env.UI_REVIEW_CODEX || "codex",
     "exec",
     "--json",
     "--skip-git-repo-check",

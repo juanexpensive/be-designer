@@ -187,10 +187,11 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
   });
   addEventListener("scroll", schedule, true);
   addEventListener("resize", schedule);
-  addEventListener("message", (e) => {
+  addEventListener("message", async (e) => {
     if (e.source !== parent || (origin !== "*" && e.origin !== origin)) return;
     const d = e.data || {};
     if (d.freeze) {
+      measure();
       const copy = document.documentElement.cloneNode(true);
       const originals = document.querySelectorAll("*");
       const clones = [copy, ...copy.querySelectorAll("*")];
@@ -230,13 +231,59 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
         )
         .forEach((el) => el.remove());
       const style = document.createElement("style");
-      style.textContent = Array.from(document.styleSheets, (s) => {
+      const resources = new Map();
+      const loaded = new Set(
+        performance.getEntriesByType("resource").map((entry) => entry.name),
+      );
+      async function inline(url) {
         try {
-          return Array.from(s.cssRules, (r) => r.cssText).join("\n");
+          const response = await fetch(url, {
+            mode: "same-origin",
+            redirect: "error",
+            cache: "force-cache",
+            signal: AbortSignal.timeout(1100),
+          });
+          if (!response.ok) return "";
+          const blob = await response.blob();
+          if (blob.size > 3000000) return "";
+          return await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result || "");
+            reader.readAsDataURL(blob);
+          });
+        } catch {
+          return "";
+        }
+      }
+      const css = Array.from(document.styleSheets, (s) => {
+        try {
+          return Array.from(s.cssRules, (r) => r.cssText)
+            .join("\n")
+            .replace(/url\("([^"]+)"\)/g, (raw, path) => {
+              if (path.startsWith("data:") || path.startsWith("#")) return raw;
+              const url = new URL(path, s.href || document.baseURI);
+              if (
+                !loaded.has(url.href) ||
+                url.origin !== location.origin ||
+                !/^https?:$/.test(url.protocol)
+              )
+                return raw;
+              if (!resources.has(url.href) && resources.size < 40)
+                resources.set(url.href, inline(url.href));
+              return 'url("' + url.href + '")';
+            });
         } catch {
           return "";
         }
       }).join("\n");
+      await Promise.all(
+        [...resources].map(async ([url, task]) =>
+          resources.set(url, await task),
+        ),
+      );
+      style.textContent = css.replace(/url\("([^"]+)"\)/g, (raw, url) =>
+        resources.get(url) ? 'url("' + resources.get(url) + '")' : raw,
+      );
       copy.querySelector("head").append(style);
       parent.postMessage({ frozen: d.freeze, html: copy.outerHTML }, origin);
     }

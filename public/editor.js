@@ -163,8 +163,19 @@ function accept(r, result, order) {
   paint();
 }
 async function save(r, data) {
-  if (r.live && ["add", "recrop"].includes(data.kind))
-    data.html = (await freeze()) ?? null;
+  if (r.live && ["add", "recrop"].includes(data.kind)) {
+    const note =
+      data.kind === "add" ? data : listOf(r).find((n) => n.id === data.id);
+    const capture = freeze(note);
+    captures.add(capture);
+    try {
+      data.html = (await capture) ?? null;
+    } finally {
+      captures.delete(capture);
+    }
+    if (!data.html && data.kind === "recrop")
+      return toast("Vuelve a mostrar la zona original de la nota y reintenta");
+  }
   const order = ++state.ticket;
   const result = await request("/notes?r=" + r.id, data);
   accept(r, result, order);
@@ -189,7 +200,11 @@ async function undo() {
   toast("Deshecho: " + step.label);
 }
 const undoAction = { label: "Deshacer", run: undo };
-function freeze() {
+const captures = new Set();
+export async function finishCaptures() {
+  while (captures.size) await Promise.allSettled([...captures]);
+}
+function freeze(note) {
   const source = state.frame?.contentWindow;
   if (!source) return;
   return new Promise((resolve) => {
@@ -200,10 +215,30 @@ function freeze() {
       resolve(html);
     }
     function receive(e) {
-      if (e.source === source && e.data?.frozen === freeze)
-        finish(e.data.html?.length < 14000000 ? e.data.html : undefined);
+      if (e.source !== source || e.data?.frozen !== freeze) return;
+      if (note?.element) {
+        const found = state.boxes?.find(
+          (b) =>
+            b.text === note.element.text &&
+            b.selector === note.element.selector &&
+            b.occurrence === note.element.occurrence &&
+            JSON.stringify(b.source) === JSON.stringify(note.element.source),
+        );
+        if (
+          !found ||
+          ["x", "y", "width", "height"].some(
+            (k) =>
+              Math.abs(
+                found.bounds[k] - (note.element.bounds ?? note.bounds)[k],
+              ) > 1,
+          )
+        )
+          return finish();
+      } else if (Math.abs((note?.offset || 0) - state.offset) > 1)
+        return finish();
+      finish(e.data.html?.length < 14000000 ? e.data.html : undefined);
     }
-    const timer = setTimeout(() => finish(), 350);
+    const timer = setTimeout(() => finish(), 2000);
     addEventListener("message", receive);
     source.postMessage({ freeze }, "*");
   });

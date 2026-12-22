@@ -142,7 +142,7 @@ export async function connect(repo, o, base) {
   async function compile() {
     const failures = new Map();
     const watched = new Set();
-    const make = (selected) =>
+    const make = (selected, withTheme = false) =>
       build({
         absWorkingDir: root,
         entryPoints: [path.join(here, "render.js")],
@@ -221,7 +221,10 @@ export async function connect(repo, o, base) {
                   "];" +
                   (teseo
                     ? 'export {props} from "review-mocks"'
-                    : "export const props={}"),
+                    : "export const props={}") +
+                  (withTheme
+                    ? ';export * as theme from "./mobile/src/theme"'
+                    : ";export const theme={}"),
               }));
               b.onResolve({ filter: /^review\/jsx-dev-runtime$/ }, () => ({
                 path: path.join(here, "runtime.js"),
@@ -263,7 +266,12 @@ export async function connect(repo, o, base) {
           },
         ],
       });
-    const result = await isolate(views, make, failures);
+    const result = await isolate(
+      views,
+      make,
+      failures,
+      teseo && fs.existsSync(path.join(root, "mobile/src/theme.ts")),
+    );
     bundle = result.outputFiles.find((f) => f.path.endsWith(".js")).text;
     styles =
       result.outputFiles.find((f) => f.path.endsWith(".css"))?.text || "";
@@ -333,12 +341,12 @@ export async function connect(repo, o, base) {
   };
 }
 
-async function isolate(views, make, failures) {
+async function isolate(views, make, failures, withTheme) {
   const selected = new Set(views.keys());
   try {
-    return await make(selected);
+    return await make(selected, withTheme);
   } catch (error) {
-    if (views.length === 1) throw error;
+    if (views.length === 1 && !withTheme) throw error;
     for (const i of selected) {
       try {
         await make(new Set([i]));

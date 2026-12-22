@@ -19,7 +19,7 @@ import {
 import { inspected, pick, outline, layers, tab } from "./styles.js";
 import { place, listOf, focusNote, paint } from "./notes.js";
 import { focusBox, hideBox, bind } from "./selection.js";
-import { accept, commitDraft, anchor } from "./editor.js";
+import { accept, commitDraft, anchor, finishCaptures } from "./editor.js";
 
 function scrollLive(value) {
   state.frame?.contentWindow?.postMessage({ offset: value }, "*");
@@ -89,7 +89,10 @@ async function refresh() {
     }
 
     if (state.round?.live && !dialog.open && !state.drag && state.frame) {
+      const current = state.frame;
       const v = await request("/revision");
+      await finishCaptures();
+      if (current !== state.frame) return;
       if (v !== state.version && state.round.live && !dialog.open) {
         state.version = v;
         state.last = null;
@@ -168,6 +171,8 @@ async function show(s, focus) {
     read = ++state.ticket,
     same = state.screen?.name === s.name;
   if (dialog.open) commitDraft();
+  await finishCaptures();
+  if (mine !== state.sequence) return;
   state.screen = s;
   notice("Cargando " + s.name + "...");
   const params = new URLSearchParams({ r: state.round.id, k: s.key });

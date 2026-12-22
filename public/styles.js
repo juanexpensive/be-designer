@@ -159,7 +159,11 @@ $("style-apply").onclick = () => {
         ": " +
         state.picked.original[k] +
         " -> " +
-        state.picked.style[k],
+        state.picked.style[k].replace(
+          /^var\(--(theme|spacing|radius)-([\w]+)\)$/,
+          (value, group, name) =>
+            state.round.web ? value : group + "." + name,
+        ),
     );
   if (state.picked.text !== state.picked.originalText)
     lines.push(

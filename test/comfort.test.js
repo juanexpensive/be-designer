@@ -490,3 +490,33 @@ test("la cola descarta notas editadas antes de ejecutar", async (t) => {
   });
   assert.doesNotMatch(fs.readFileSync(b.cwd + "/agent.log", "utf8"), /rojo/);
 });
+
+test("cambiar de variante mantiene el recorte del borrador y reintentar verifica la zona", async (t) => {
+  const b = await board(t),
+    { p } = b;
+  await b.click("Uno");
+  await p.fill("#text", "Antes de cambiar");
+  await p.locator("nav button").nth(1).click();
+  await p.waitForSelector('nav .active[title="claro / letra 1.3"]');
+  await b.settled();
+  assert.ok(b.read()[0].crop);
+  await p.locator("nav button").first().click();
+  await p.waitForSelector("article");
+  const file = b.cwd + "/.be-designer/live/notes.json";
+  const saved = JSON.parse(fs.readFileSync(file));
+  delete saved.notes[0].crop;
+  saved.notes[0].crop_error = "Prueba";
+  fs.writeFileSync(file, JSON.stringify(saved));
+  await p.waitForSelector(".warn button");
+  await b.frame
+    .getByText("Uno")
+    .evaluate((el) => (el.style.transform = "translateY(25px)"));
+  await p.click(".warn button");
+  await p.waitForSelector('#toast:has-text("zona original")');
+  assert.equal(b.read()[0].crop_error, "Prueba");
+  await b.frame.getByText("Uno").evaluate((el) => (el.style.transform = ""));
+  await p.click(".warn button");
+  await p.waitForSelector(".warn", { state: "detached" });
+  await b.settled();
+  assert.ok(b.read()[0].crop);
+});

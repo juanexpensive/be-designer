@@ -314,6 +314,10 @@ test("una pantalla rota deja anotar las demas", async (t) => {
     });
     fs.writeFileSync(cwd + "/" + file, text);
   }
+  put(
+    "mobile/src/theme.ts",
+    'export function useAppTheme(){return {accent:"#ffc000"}};export const spacing={lg:16}',
+  );
   put("mobile/package.json", '{"name":"teseo-mobile"}');
   for (const w of ["Regular", "Medium", "SemiBold", "Bold"])
     put("mobile/android/app/src/main/assets/fonts/Lexend-" + w + ".ttf");
@@ -343,6 +347,21 @@ test("una pantalla rota deja anotar las demas", async (t) => {
   await p.keyboard.press("ArrowDown");
   await p.keyboard.press("1");
   await p.waitForSelector("article .location");
+  await p.keyboard.press("s");
+  const rect = await p
+    .frameLocator("iframe")
+    .getByText("Disponible")
+    .boundingBox();
+  await p.mouse.click(rect.x + 10, rect.y + 5);
+  await p.waitForSelector(
+    '#f-color-tokens option[value="var(--theme-accent)"]',
+    { state: "attached" },
+  );
+  if (process.env.BOARD_CAPTURE)
+    await p.screenshot({ path: "output/theme-check.png" });
+  await p.waitForSelector('#f-gap-tokens option[value="var(--spacing-lg)"]', {
+    state: "attached",
+  });
 });
 
 test("cola, parada y deshacer por ejecucion conservan ediciones posteriores", async (t) => {

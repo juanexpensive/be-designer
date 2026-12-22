@@ -24,7 +24,7 @@ const names = {
 const known = Object.keys(names);
 const order = (id) => (known.includes(id) ? known.indexOf(id) : known.length);
 const mock =
-  /^(?:@expo\/vector-icons|@react-navigation\/native|react-native-safe-area-context|react-native-signature-canvas|react-native-date-picker|expo-(?:crypto|secure-store|image-picker|file-system\/legacy|status-bar|intent-launcher)|react-native-qrcode-svg|\.\.?\/(?:api|deca\/api|closureStore|incidentStore|workOrderStore|expiringDocumentsStore|closurePhotos|internalWorkOrders))$/;
+  /^(?:@expo\/vector-icons|@react-navigation\/native|react-native-safe-area-context|react-native-signature-canvas|react-native-date-picker|expo-(?:crypto|secure-store|image-picker|file-system\/legacy|status-bar|intent-launcher)|\.\.?\/(?:api|deca\/api|closureStore|incidentStore|workOrderStore|expiringDocumentsStore|closurePhotos|internalWorkOrders))$/;
 export async function connect(repo, o, base) {
   const root = fs.realpathSync(repo);
   const teseo =
@@ -211,7 +211,7 @@ export async function connect(repo, o, base) {
               b.onResolve(
                 {
                   filter:
-                    /^(@react-native-community\/netinfo|react-native-svg)$/,
+                    /^(@react-native-community\/netinfo|react-native-svg|react-native-qrcode-svg)$/,
                 },
                 (a) => ({ path: a.path, namespace: "native" }),
               );
@@ -220,7 +220,9 @@ export async function connect(repo, o, base) {
                 contents:
                   a.path === "react-native-svg"
                     ? 'export {Svg as default,G,Path,Circle} from "review-mocks"'
-                    : 'export {network as default} from "review-mocks"',
+                    : a.path === "react-native-qrcode-svg"
+                      ? 'export {QRCode as default} from "review-mocks"'
+                      : 'export {network as default} from "review-mocks"',
               }));
             }
           },

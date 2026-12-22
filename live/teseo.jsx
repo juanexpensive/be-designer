@@ -13,6 +13,33 @@ export const Path = "path",
 export function Svg(props) {
   return <svg {...props} />;
 }
+export function QRCode({ size = 160 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 21 21">
+      {[
+        [0, 0],
+        [14, 0],
+        [0, 14],
+      ].map(([x, y]) => (
+        <g key={x + "-" + y}>
+          <rect
+            x={x + 0.5}
+            y={y + 0.5}
+            width={6}
+            height={6}
+            fill="none"
+            stroke="#000"
+          />
+          <rect x={x + 2} y={y + 2} width={3} height={3} fill="#000" />
+        </g>
+      ))}
+      <path
+        d="M9 2h2v2H9zM9 9h3v3H9zM15 10h2v2h-2zM10 15h2v3h-2zM16 16h3v2h-3z"
+        fill="#000"
+      />
+    </svg>
+  );
+}
 export const useSafeAreaInsets = () => ({
   top: 0,
   bottom: 0,
@@ -56,7 +83,7 @@ const today = [
 ].join("-");
 const notice = {
   id: 1,
-  tipo: "OT",
+  tipo: "OT_ASIGNADA",
   referencia: "DEMO-104",
   linea: 10000,
   titulo: "Nueva OT asignada",
@@ -71,7 +98,11 @@ const notice = {
 export const api = {
     notifications: async () => ({ items: [notice], nextBeforeId: null }),
     notification: async () => notice,
-    markRead: async () => ({ ...notice, leida: true, fechaLectura: date }),
+    markRead: async () => ({
+      ...notice,
+      leida: true,
+      fechaLectura: date.toISOString(),
+    }),
     commercialWorkOrders: async (token, month) => ({
       month,
       truncated: false,
@@ -83,7 +114,7 @@ export const api = {
           horaInicio: "15:00",
           horaFin: "18:00",
           estado: "Finalizada",
-          tipoGestionOt: "Telematica",
+          tipoGestionOt: "T",
         },
         {
           ...order,
@@ -144,7 +175,7 @@ const order = {
   proveedorNombre: null,
   pedidoCompra: null,
   observaciones: null,
-  tipoGestionOt: "Estandar",
+  tipoGestionOt: "E",
   incidencia: false,
   incidenciaMotivo: null,
   fechaActualizacion: null,

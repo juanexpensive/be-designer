@@ -1,3 +1,19 @@
-Tablero en tres columnas inspirado en Crayons. Texto y accion principal en azul marino #12344d, seleccion y pines en #2c5cc5, lienzo gris #f5f7f9. Tipografia del sistema, controles de 34 px con radio de 4 px. La captura ocupa el centro y las notas muestran el color muestreado. Tema oscuro equivalente.
+# Design System
 
-El editor de notas flota junto al elemento y nunca lo tapa; no es modal. Las teclas se muestran con <kbd> junto a su accion. Toda accion nueva se declara en `commands` (public/actions.js): de ahi salen el atajo, el buscador y la ayuda. Lo reversible no pide confirmacion: se hace y se ofrece Deshacer.
+Three-column studio board inspired by Crayons.
+
+## Palette & Typography
+
+- **Primary ink & actions:** Deep navy `#12344d`
+- **Selection & active pins:** Cobalt blue `#2c5cc5`
+- **Canvas surface:** Cool light gray `#f5f7f9`
+- **Dark theme:** Equivalent high-contrast dark surfaces
+- **Typography & controls:** System UI font stack, `34px` controls with `4px` border radius
+
+## Interaction Patterns
+
+- The canvas occupies the center column while notes display their sampled `#rrggbb` color swatch.
+- The note editor floats next to the target element and never covers it; it is non-modal.
+- Keyboard shortcuts are rendered with `<kbd>` next to every action.
+- Every new action is registered in `commands` (`public/actions.js`), which automatically powers shortcuts, the command palette, and the help sheet.
+- Reversible actions never ask for confirmation: execute immediately and offer **Undo**.

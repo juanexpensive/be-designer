@@ -1,8 +1,29 @@
 {
   "name": "be-designer",
   "version": "1.0.0",
+  "description": "Local-first visual UI review, live style inspector, and annotation studio for coding agents",
   "private": true,
   "type": "module",
+  "homepage": "https://juanexpensive.github.io/be-designer/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/juanexpensive/be-designer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/juanexpensive/be-designer/issues"
+  },
+  "keywords": [
+    "ui-review",
+    "design-review",
+    "visual-annotations",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "react",
+    "react-native",
+    "playwright",
+    "local-first"
+  ],
   "bin": {
     "be-designer": "cli.js"
   },

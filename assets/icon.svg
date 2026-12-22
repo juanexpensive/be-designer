@@ -1,4 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#dc2626"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">BD</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Be Designer">
+  <title>Be Designer</title>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#0B192C" />
+  <path
+    fill="#3B82F6"
+    d="M80 48h26v160H80a18 18 0 0 1-18-18V66a18 18 0 0 1 18-18Z"
+  />
+  <path
+    fill="#14B8A6"
+    fill-rule="evenodd"
+    d="M116 48h34a36 36 0 0 1 0 72h-34V48Zm34 19a17 17 0 1 0 0 34 17 17 0 0 0 0-34Z"
+  />
+  <path
+    fill="#F97316"
+    fill-rule="evenodd"
+    d="M116 130h41a39 39 0 0 1 0 78h-41v-78Zm41 21a18 18 0 1 0 0 36 18 18 0 0 0 0-36Z"
+  />
+  <circle cx="150" cy="84" r="8" fill="#FFFFFF" />
 </svg>

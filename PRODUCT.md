@@ -1,3 +1,10 @@
-Be Designer permite a una persona revisar vistas en vivo o capturas privadas en escritorio, marcar elementos y transmitir decisiones a cualquier agente mediante archivos locales. El usuario escribe las notas y valida cada ronda. El agente captura, lee y responde.
+# Product Principles
 
-Principios: anotar cuesta un gesto (senalar y pulsar un numero, o escribir y Enter). Nada de lo escrito se pierde, aunque falle el recorte o el servidor. Todo se puede hacer con teclado y deshacer. No se piden datos que el texto ya dice.
+Be Designer lets a human review live UI views or private desktop/mobile captures, pin feedback directly onto elements, and pass structured decisions to any coding agent through local files. The human writes the notes and validates each round; the agent captures, reads, edits, and replies.
+
+## Core Principles
+
+- **One-gesture annotation:** Point and press a number key, or click, type, and press `Enter`.
+- **Zero data loss:** Nothing you write is ever lost, even if a background crop or local server fails.
+- **Keyboard-first & reversible:** Every action can be triggered from the keyboard and undone without confirmation dialogs.
+- **No redundant fields:** Never ask for metadata (like note categories) that the note text already expresses.

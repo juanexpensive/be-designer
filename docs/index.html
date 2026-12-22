@@ -1,132 +1,274 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Be Designer | Abrir tablero</title>
+    <title>Be Designer &mdash; Local UI Review Studio</title>
+    <meta
+      name="description"
+      content="Local-first visual UI review, live style inspector, and annotation studio for coding agents."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect x='8' y='8' width='240' height='240' rx='56' fill='%230B192C'/%3E%3Cpath fill='%233B82F6' d='M80 48h26v160H80a18 18 0 0 1-18-18V66a18 18 0 0 1 18-18Z'/%3E%3Cpath fill='%2314B8A6' fill-rule='evenodd' d='M116 48h34a36 36 0 0 1 0 72h-34V48Zm34 19a17 17 0 1 0 0 34 17 17 0 0 0 0-34Z'/%3E%3Cpath fill='%23F97316' fill-rule='evenodd' d='M116 130h41a39 39 0 0 1 0 78h-41v-78Zm41 21a18 18 0 1 0 0 36 18 18 0 0 0 0-36Z'/%3E%3Ccircle cx='150' cy='84' r='8' fill='%23FFFFFF'/%3E%3C/svg%3E"
+    />
     <style>
       :root {
         color-scheme: light dark;
-        --paper: #fff;
-        --ink: #12344d;
-        --quiet: #475867;
-        --line: #cfd7df;
-        --link: #2c5cc5;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --ink: #0b192c;
+        --quiet: #475569;
+        --line: #dbe4ee;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --pill-bg: #eef4ff;
+        --pill-ink: #1e40af;
+        --code-bg: #0b192c;
+        --code-ink: #e2e8f0;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --paper: #132637;
-          --ink: #e7f2ff;
-          --quiet: #c0d2df;
-          --line: #475867;
-          --link: #a9c1ff;
+          --bg: #07111f;
+          --surface: #0d1d33;
+          --ink: #f8fafc;
+          --quiet: #94a3b8;
+          --line: #1e3a5f;
+          --accent: #3b82f6;
+          --accent-hover: #60a5fa;
+          --pill-bg: #122947;
+          --pill-ink: #93c5fd;
+          --code-bg: #060e1a;
+          --code-ink: #cbd5e1;
         }
       }
+      * {
+        box-sizing: border-box;
+      }
       body {
-        margin: 0 auto;
-        width: min(92%, 660px);
-        background: var(--paper);
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
         color: var(--ink);
         font:
-          16px/1.6 system-ui,
+          16px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Helvetica,
+          Arial,
           sans-serif;
+        display: grid;
+        place-items: center;
+        padding: 32px 20px;
+      }
+      .shell {
+        width: min(100%, 720px);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: clamp(28px, 5vw, 48px);
       }
       header {
-        margin: 7vh 0 11vh;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 36px;
+        flex-wrap: wrap;
+      }
+      .brand {
         display: flex;
         align-items: center;
         gap: 12px;
-        font-size: 21px;
-        font-weight: 650;
+        font-size: 20px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .badge {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--pill-bg);
+        color: var(--pill-ink);
       }
       h1 {
-        font-size: clamp(32px, 5vw, 46px);
+        font-size: clamp(30px, 5vw, 42px);
         letter-spacing: -0.03em;
-        line-height: 1.15;
-        margin-bottom: 16px;
+        line-height: 1.12;
+        margin: 0 0 14px;
       }
       p {
         color: var(--quiet);
         max-width: 56ch;
+        margin: 0 0 16px;
       }
       a {
-        color: var(--link);
+        color: var(--accent);
         text-underline-offset: 4px;
       }
       nav {
         display: flex;
         align-items: center;
-        gap: 24px;
+        gap: 14px;
         flex-wrap: wrap;
-        margin: 32px 0 52px;
+        margin: 28px 0 36px;
       }
-      nav a:first-child {
-        background: var(--ink);
-        color: var(--paper);
-        padding: 11px 20px;
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 20px;
         font-weight: 600;
         text-decoration: none;
-        border-radius: 4px;
+        border-radius: 8px;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+      .btn-secondary {
+        border: 1px solid var(--line);
+        color: var(--ink);
+        background: transparent;
+      }
+      .btn-secondary:hover {
+        border-color: var(--accent);
       }
       details {
-        border-block: 1px solid var(--line);
-        padding: 18px 0;
+        border-top: 1px solid var(--line);
+        padding-top: 20px;
       }
       summary {
         cursor: pointer;
         font-weight: 600;
       }
+      details p {
+        margin-top: 12px;
+        font-size: 14.5px;
+      }
+      .cmd-label {
+        display: block;
+        margin-top: 14px;
+        font-size: 13px;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--quiet);
+      }
       code {
         display: block;
         overflow-wrap: anywhere;
-        margin: 12px 0;
-        font-size: 14px;
+        margin: 6px 0 12px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: var(--code-bg);
+        color: var(--code-ink);
+        font:
+          13.5px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 13px;
+        padding: 1px 6px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
       }
       footer {
-        padding: 24px 0;
+        margin-top: 28px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
         font-size: 14px;
+        color: var(--quiet);
       }
     </style>
   </head>
   <body>
-    <header>
-      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-        <path fill="#15b8a6" d="M2 14A12 12 0 0 1 14 2h7L2 21Z" />
-        <path fill="#2c5cc5" d="M2 24 24 2h6v7L9 30H2Z" />
-        <path fill="#f99c36" d="M12 30 30 12v6a12 12 0 0 1-12 12Z" /></svg
-      >Be Designer
-    </header>
-    <main>
-      <h1>Abre tu tablero local</h1>
-      <p>
-        Revisa una vista, se&ntilde;ala un elemento y deja una nota junto a la
-        l&iacute;nea de c&oacute;digo. Tus archivos se quedan en este equipo.
-      </p>
-      <nav>
-        <a href="http://127.0.0.1:4178/" rel="noreferrer"
-          >Abrir vistas en vivo &rarr;</a
-        ><a href="http://127.0.0.1:4177/" rel="noreferrer">Revisar capturas</a>
-      </nav>
-      <details>
-        <summary>&iquest;No se abre el tablero?</summary>
+    <div class="shell">
+      <header>
+        <div class="brand">
+          <svg width="36" height="36" viewBox="0 0 256 256" aria-hidden="true">
+            <rect x="8" y="8" width="240" height="240" rx="56" fill="#0B192C" />
+            <path
+              fill="#3B82F6"
+              d="M80 48h26v160H80a18 18 0 0 1-18-18V66a18 18 0 0 1 18-18Z"
+            />
+            <path
+              fill="#14B8A6"
+              fill-rule="evenodd"
+              d="M116 48h34a36 36 0 0 1 0 72h-34V48Zm34 19a17 17 0 1 0 0 34 17 17 0 0 0 0-34Z"
+            />
+            <path
+              fill="#F97316"
+              fill-rule="evenodd"
+              d="M116 130h41a39 39 0 0 1 0 78h-41v-78Zm41 21a18 18 0 1 0 0 36 18 18 0 0 0 0-36Z"
+            />
+            <circle cx="150" cy="84" r="8" fill="#FFFFFF" />
+          </svg>
+          Be Designer
+        </div>
+        <span class="badge">127.0.0.1 &middot; Local-First</span>
+      </header>
+      <main>
+        <h1>Open your local board</h1>
         <p>
-          El servidor debe estar en marcha en este ordenador. Desde tu carpeta
-          de revisi&oacute;n, inicia solo el modo que necesites. Las vistas en
-          vivo tambi&eacute;n incluyen las capturas guardadas en esa carpeta.
+          Inspect a live view, pin feedback directly to its source line, and
+          apply changes with Claude Code or Codex. Your screenshots and notes
+          never leave this machine.
         </p>
-        <strong>Vistas en vivo</strong
-        ><code>be-designer live "ruta/al/repo" --port 4178</code>
-        <p>
-          Para una vista React concreta, a&ntilde;ade
-          <kbd>--entry src/Preview.tsx</kbd>.
-        </p>
-        <strong>Capturas</strong><code>be-designer open --port 4177</code>
-      </details>
-    </main>
-    <footer>
-      <a href="https://github.com/juanexpensive/be-designer#readme"
-        >Instalaci&oacute;n y gu&iacute;a de uso</a
-      >
-    </footer>
+        <nav>
+          <a
+            class="btn btn-primary"
+            href="http://127.0.0.1:4178/"
+            rel="noreferrer"
+            >Open Live Studio &rarr;</a
+          >
+          <a
+            class="btn btn-secondary"
+            href="http://127.0.0.1:4177/"
+            rel="noreferrer"
+            >Review Captures</a
+          >
+        </nav>
+        <details>
+          <summary>Board not opening?</summary>
+          <p>
+            Start the local server on this machine first. Live Studio also
+            includes any capture rounds saved in the same workspace.
+          </p>
+          <span class="cmd-label">Auto-detected Studio</span>
+          <code>be-designer studio "path/to/repo"</code>
+          <span class="cmd-label">Live React / React Native View</span>
+          <code>be-designer live "path/to/repo" --port 4178</code>
+          <p>
+            For a specific React entry file, pass
+            <kbd>--entry src/Preview.tsx</kbd>.
+          </p>
+          <span class="cmd-label">Captures Board</span>
+          <code>be-designer open --port 4177</code>
+        </details>
+      </main>
+      <footer>
+        <a href="https://github.com/juanexpensive/be-designer#readme"
+          >Installation &amp; documentation</a
+        >
+        <span>Runs offline &middot; Zero cloud uploads</span>
+      </footer>
+    </div>
   </body>
 </html>

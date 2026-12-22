@@ -176,13 +176,13 @@
           capture rounds stored in the same review folder.
         </p>
         <strong>Studio (auto-detect)</strong>
-        <code>be-designer studio "path/to/repo"</code>
+        <code>be-designer studio "path/to/repo" --port 4178</code>
         <strong>Live React / React Native view</strong>
-        <code>be-designer live "path/to/repo" --port 4178</code>
-        <p>
-          For a specific React entry file, add
-          <kbd>--entry src/Preview.tsx</kbd>.
-        </p>
+        <code
+          >be-designer live "path/to/repo" --entry src/Preview.tsx --port
+          4178</code
+        >
+        <p>Omit <kbd>--entry</kbd> only when using a built-in adapter.</p>
         <strong>Captures</strong>
         <code>be-designer open --port 4177</code>
       </details>

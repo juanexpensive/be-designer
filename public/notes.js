@@ -86,7 +86,7 @@ function paint() {
   const tally = Object.groupBy(state.notes.filter(isOpen), (n) =>
     names.get(n.key),
   );
-  for (const el of document.querySelectorAll("nav h3"))
+  for (const el of document.querySelectorAll("nav h3, nav .route-row"))
     el.lastChild.textContent = tally[el.firstChild.textContent]?.length || "";
   place();
   mark();
@@ -195,6 +195,18 @@ function card(r, n, group, before) {
         "location",
       ),
     );
+  if (n.crop) {
+    const preview = node("details", "", "crop-box");
+    preview.append(
+      node("summary", "Ver recorte"),
+      Object.assign(node("img"), {
+        src: "/crop?r=" + encodeURIComponent(r.id) + "&id=" + n.id,
+        alt: "Recorte de la nota " + n.id,
+        loading: "lazy",
+      }),
+    );
+    item.append(preview);
+  }
   if (n.crop_error) {
     const warn = node("small", "Sin recorte: " + n.crop_error + ". ", "warn");
     warn.append(
@@ -221,6 +233,10 @@ function card(r, n, group, before) {
     ["remove", "Borrar", () => remove(r, n), "Delete"],
   ]) {
     const action = icon(name, label + " nota " + n.id, fn, keys);
+    if (name === "apply") {
+      action.classList.add("apply-btn");
+      action.append(node("span", "Aplicar"));
+    }
     action.dataset.act = name;
     action.disabled = !!off;
     actions.append(action);

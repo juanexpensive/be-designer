@@ -65,16 +65,32 @@
   <main>
     <aside>
       <h2>Pantallas <span id="total"></span></h2>
-      <select id="filter" aria-label="Variante"></select>
+      <select id="filter" aria-label="Variante" hidden></select>
       <nav aria-label="Pantallas y variantes"></nav>
       <details id="layers-box" open hidden>
         <summary>Capas <span id="layer-count"></span></summary>
+        <input
+          id="layer-filter"
+          type="search"
+          aria-label="Filtrar capas"
+          placeholder="Filtrar capas..."
+          autocomplete="off"
+        />
         <div id="layers"></div>
       </details>
     </aside>
     <section>
       <div class="bar">
         <div id="current"><b id="name"></b><small id="size"></small></div>
+        <form id="route-form" hidden>
+          <input
+            id="route-input"
+            aria-label="Ruta"
+            placeholder="/ruta"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </form>
         <span class="space"></span>
         <div id="tools" role="toolbar" aria-label="Herramienta">
           <button data-tool="element" aria-pressed="false" title="Elemento (V)">
@@ -104,6 +120,12 @@
             ><span>Usar la app</span>
           </button>
         </div>
+        <select id="viewport" aria-label="Tama&ntilde;o de vista" hidden>
+          <option value="390x844">M&oacute;vil 390&times;844</option>
+          <option value="768x1024">Tablet 768&times;1024</option>
+          <option value="1280x800">Escritorio 1280&times;800</option>
+          <option value="1440x900">Ancho 1440&times;900</option>
+        </select>
         <span id="live" hidden>En vivo</span
         ><select id="compare" aria-label="Comparar">
           <option>Actual</option>
@@ -299,6 +321,10 @@
       <h2 id="git-heading">Commit</h2>
       <small id="branch"></small>
       <ul id="changes"></ul>
+      <details id="diff-box" hidden>
+        <summary>Ver diff</summary>
+        <pre id="git-diff"></pre>
+      </details>
       <label for="message">Mensaje</label
       ><input id="message" required autocomplete="off" />
       <label class="check"

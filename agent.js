@@ -177,14 +177,40 @@ function kill(child) {
   else child.kill();
 }
 
+function hasCommand(bin) {
+  if (fs.existsSync(bin)) return true;
+  try {
+    execFileSync(process.platform === "win32" ? "where" : "which", [bin], {
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 3000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function agent(root, folder) {
   let top = null;
   try {
     top = git(root, ["rev-parse", "--show-toplevel"]).toString().trim();
   } catch {}
+  const claudeBin =
+    process.env.BE_DESIGNER_CLAUDE || process.env.UI_REVIEW_CLAUDE || "claude";
+  const codexBin =
+    process.env.BE_DESIGNER_CODEX || process.env.UI_REVIEW_CODEX || "codex";
+  const available = {
+    claude:
+      Boolean(process.env.BE_DESIGNER_CLAUDE || process.env.UI_REVIEW_CLAUDE) ||
+      hasCommand(claudeBin),
+    codex:
+      Boolean(process.env.BE_DESIGNER_CODEX || process.env.UI_REVIEW_CODEX) ||
+      hasCommand(codexBin),
+  };
   const state = {
     running: false,
-    agent: "claude",
+    agent: available.claude || !available.codex ? "claude" : "codex",
     session: null,
     events: [],
     undo: null,
@@ -214,6 +240,7 @@ export function agent(root, folder) {
         history: [...history.keys()],
         undo: state.undo ? state.undo.files.length : 0,
         git: !!top,
+        available,
       };
     },
     reset() {
@@ -335,9 +362,22 @@ export function agent(root, folder) {
     },
     status() {
       if (!top) return null;
+      let diff = "";
+      try {
+        diff = git(top, ["diff", "HEAD", "--no-color"])
+          .toString("utf8")
+          .slice(0, 24000);
+      } catch {
+        try {
+          diff = git(top, ["diff", "--no-color"])
+            .toString("utf8")
+            .slice(0, 24000);
+        } catch {}
+      }
       return {
         branch: git(top, ["branch", "--show-current"]).toString().trim(),
         files: dirty(top),
+        diff,
       };
     },
     commit(message, publish) {

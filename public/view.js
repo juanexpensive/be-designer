@@ -188,6 +188,24 @@ async function show(s, focus) {
     : "Sin notas en esta captura";
   compare.hidden = !!state.round.live;
   $("live").hidden = !state.round.live;
+  $("viewport").hidden = !state.round.live;
+  $("route-form").hidden = !state.round.web;
+  if (state.round.web) {
+    $("route-input").value = (state.href[s.key] || s.url || s.name).replace(
+      /^https?:\/\/[^/]+/,
+      "",
+    );
+  }
+  if (state.round.live) {
+    const val = s.width + "x" + s.height;
+    const vp = $("viewport");
+    let opt = [...vp.options].find((o) => o.value === val);
+    if (!opt) {
+      opt = new Option(s.width + "\u00d7" + s.height, val);
+      vp.append(opt);
+    }
+    vp.value = val;
+  }
   $("empty").hidden = true;
   $("name").textContent = s.name;
   $("size").textContent = s.width + " \u00d7 " + s.height + " px";
@@ -202,6 +220,21 @@ async function show(s, focus) {
   for (const [name, group] of Object.entries(
     Object.groupBy(state.rows, (s) => s.name),
   )) {
+    const singleWeb =
+      state.round.web && group.length === 1 && group[0].variant === "web";
+    if (singleWeb) {
+      const row = group[0];
+      const choice = button(
+        name,
+        () => show(row),
+        "route-row" + (row === s ? " active" : ""),
+      );
+      choice.append(node("span", "", "tally"));
+      choice.setAttribute("aria-label", name);
+      if (row === s) choice.setAttribute("aria-current", "true");
+      nav.append(choice);
+      continue;
+    }
     const title = node("h3", name);
     title.append(node("span", "", "tally"));
     const list = node("div", "", "variants");
@@ -300,6 +333,28 @@ function setTool(name, remember = true) {
 }
 for (const el of $("tools").children)
   el.onclick = () => setTool(el.dataset.tool);
+$("viewport").onchange = async () => {
+  const [w, h] = $("viewport").value.split("x").map(Number);
+  $("viewport").blur();
+  if (!state.round?.live || !w || !h) return;
+  const { round } = await request("/viewport", { width: w, height: h });
+  Object.assign(state.round, round);
+  const current =
+    state.round.screens.find((s) => s.key === state.screen?.key) ||
+    state.round.screens[0];
+  state.rows = state.round.screens;
+  if (current) show(current);
+};
+$("route-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!state.round?.web) return;
+  const routePath = $("route-input").value.trim() || "/";
+  const { round, screen } = await request("/route", { path: routePath });
+  Object.assign(state.round, round);
+  state.rows = state.round.screens;
+  $("total").textContent = new Set(state.rows.map((s) => s.name)).size;
+  show(screen);
+};
 function hint() {
   $("info").textContent =
     state.tool === "style"

@@ -87,15 +87,45 @@ function render(v) {
     item.scrollIntoView({ block: "nearest" });
   }
   state.since = Math.max(state.since, v.total);
-  if (!v.total && !$("log").children.length)
+  if (!v.total && !$("log").children.length) {
+    const anyAgent = !v.available || v.available.claude || v.available.codex;
     $("log").append(
       node(
         "p",
-        "Pide un cambio o selecciona un elemento. El agente edita el c\u00f3digo del proyecto y la vista se actualiza sola.",
+        anyAgent
+          ? "Pide un cambio o selecciona un elemento. El agente edita el c\u00f3digo del proyecto y la vista se actualiza sola."
+          : "No se detect\u00f3 Claude Code ni Codex en este equipo. Instala uno de ellos o usa el bot\u00f3n de copiar prompt en la cabecera.",
         "event intro",
       ),
     );
+  }
   if (v.total) $("log").querySelector(".intro")?.remove();
+  if (v.available) {
+    const labels = { claude: "Claude Code", codex: "Codex" };
+    for (const opt of $("agent").options) {
+      const ok = !!v.available[opt.value];
+      opt.textContent = labels[opt.value] + (ok ? "" : " (no instalado)");
+      opt.disabled = !ok;
+    }
+    const saved = localStorage.agent;
+    if (!state.agentInit) {
+      state.agentInit = true;
+      if (saved && v.available[saved]) $("agent").value = saved;
+      else if (v.available[v.agent]) $("agent").value = v.agent;
+    }
+    const none = !v.available.claude && !v.available.codex;
+    const chosenName = labels[$("agent").value] || "el agente";
+    $("save-apply").disabled = none;
+    $("save-apply").title = none
+      ? "Instala Claude Code o Codex para aplicar cambios desde el tablero"
+      : "Guardar y aplicar con " + chosenName + " (Ctrl+Enter)";
+    $("pending").title = none
+      ? "Instala Claude Code o Codex para aplicar notas"
+      : "Aplicar todas las notas pendientes con " +
+        chosenName +
+        " (May\u00fas+A)";
+    if (!v.running) $("send").disabled = none;
+  }
   $("send").textContent = v.running ? "Parar" : "Enviar";
   $("send").classList.toggle("primary", !v.running);
   $("busy").hidden = !v.running;
@@ -116,7 +146,14 @@ function render(v) {
   $("undo").textContent = v.undo ? "Deshacer (" + v.undo + ")" : "Deshacer";
   $("reset").disabled = v.running || !v.total;
   $("commit").disabled = v.running || !v.git;
+  $("commit").title = !v.git
+    ? "Commit no disponible: la carpeta no es un repositorio git"
+    : "Commit y push (G)";
 }
+$("agent").onchange = () => {
+  localStorage.agent = $("agent").value;
+  if (state.agentView) render(state.agentView);
+};
 async function act(data) {
   try {
     render(await request("/agent", { ...data, since: state.since }));
@@ -198,6 +235,10 @@ async function commit() {
       node("li", f),
     ),
   );
+  const diffBox = $("diff-box");
+  diffBox.hidden = !status.diff;
+  diffBox.open = false;
+  $("git-diff").textContent = status.diff || "";
   $("git-save").disabled = !status.files.length;
   $("git-issue").textContent = "";
   $("git").showModal();

@@ -255,8 +255,8 @@ async function show(s, focus) {
     nav.append(title, list);
   }
   const current = nav.querySelector(".active");
-  if (focused) current.focus({ preventScroll: true });
-  if (matchMedia("(min-width:701px)").matches)
+  if (focused && current) current.focus({ preventScroll: true });
+  if (current && matchMedia("(min-width:701px)").matches)
     current.scrollIntoView({ block: "nearest" });
   state.prior = state.prev?.screens.find(
     (p) => p.name === s.name && p.variant === s.variant && p.part === s.part,
@@ -338,12 +338,24 @@ $("viewport").onchange = async () => {
   $("viewport").blur();
   if (!state.round?.live || !w || !h) return;
   const { round } = await request("/viewport", { width: w, height: h });
-  Object.assign(state.round, round);
-  const current =
-    state.round.screens.find((s) => s.key === state.screen?.key) ||
-    state.round.screens[0];
-  state.rows = state.round.screens;
-  if (current) show(current);
+  for (const s of state.round.screens) {
+    const updated = round.screens.find((x) => x.key === s.key);
+    if (updated) {
+      s.width = updated.width;
+      s.height = updated.height;
+    }
+  }
+  if (state.screen) {
+    state.screen.width = w;
+    state.screen.height = h;
+    $("size").textContent = w + " \u00d7 " + h + " px";
+    if (state.frame) {
+      state.frame.width = w;
+      state.frame.height = h;
+    }
+    state.zoom = 0;
+    fit();
+  }
 };
 $("route-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -353,7 +365,10 @@ $("route-form").onsubmit = async (e) => {
   Object.assign(state.round, round);
   state.rows = state.round.screens;
   $("total").textContent = new Set(state.rows.map((s) => s.name)).size;
-  show(screen);
+  const target =
+    state.round.screens.find((s) => s.key === screen.key) ||
+    state.round.screens[0];
+  if (target) show(target);
 };
 function hint() {
   $("info").textContent =

@@ -69,23 +69,44 @@ async function staticServer(root) {
       ? path.join(root, "public")
       : null;
   if (!base) return null;
+  const realBase = fs.realpathSync(base);
   const srv = http.createServer((req, res) => {
-    const reqPath = decodeURIComponent(
-      new URL(req.url, "http://127.0.0.1").pathname,
-    );
+    let reqPath;
+    try {
+      reqPath = decodeURIComponent(
+        new URL(req.url, "http://127.0.0.1").pathname,
+      );
+    } catch {
+      return res.writeHead(400).end("Ruta no valida");
+    }
     let file = path.resolve(
-      base,
+      realBase,
       "." + (reqPath === "/" ? "/index.html" : reqPath),
     );
-    if (!file.startsWith(base)) return res.writeHead(403).end();
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory())
-      file = path.join(file, "index.html");
+    if (file !== realBase && !file.startsWith(realBase + path.sep))
+      return res.writeHead(403).end();
     if (!fs.existsSync(file)) return res.writeHead(404).end("No encontrado");
-    const ext = path.extname(file).toLowerCase();
+    let realFile;
+    try {
+      realFile = fs.realpathSync(file);
+    } catch {
+      return res.writeHead(404).end("No encontrado");
+    }
+    if (realFile !== realBase && !realFile.startsWith(realBase + path.sep))
+      return res.writeHead(403).end();
+    if (fs.statSync(realFile).isDirectory()) {
+      realFile = path.join(realFile, "index.html");
+      if (!fs.existsSync(realFile))
+        return res.writeHead(404).end("No encontrado");
+      realFile = fs.realpathSync(realFile);
+      if (realFile !== realBase && !realFile.startsWith(realBase + path.sep))
+        return res.writeHead(403).end();
+    }
+    const ext = path.extname(realFile).toLowerCase();
     res.writeHead(200, {
       "Content-Type": mimeTypes[ext] || "application/octet-stream",
     });
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(realFile).pipe(res);
   });
   srv.listen(0, "127.0.0.1");
   await once(srv, "listening");
@@ -276,7 +297,17 @@ export async function connect(repo, o, base) {
   proxy.listen(o.proxy ? Number(o.proxy) : 0, "127.0.0.1");
   await once(proxy, "listening");
   const origin = "http://127.0.0.1:" + proxy.address().port;
-  const screens = routes(root).map((route, view) => ({
+  fs.mkdirSync(base + "crops", { recursive: true });
+  const link = base + "repo.json";
+  let savedRoutes = [];
+  if (fs.existsSync(link)) {
+    const prev = JSON.parse(fs.readFileSync(link, "utf8"));
+    if (prev.root !== root || !prev.web)
+      throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
+    if (Array.isArray(prev.routes)) savedRoutes = prev.routes;
+  }
+  const initialRoutes = [...new Set([...routes(root), ...savedRoutes])];
+  const screens = initialRoutes.map((route, view) => ({
     key: "route-" + Buffer.from(route).toString("base64url"),
     name: route,
     view,
@@ -297,12 +328,16 @@ export async function connect(repo, o, base) {
     web: true,
     proxy: origin,
   };
-  fs.mkdirSync(base + "crops", { recursive: true });
-  const link = base + "repo.json";
-  const identity = JSON.stringify({ root, web: true });
-  if (fs.existsSync(link) && fs.readFileSync(link, "utf8") !== identity)
-    throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
-  fs.writeFileSync(link, identity);
+  const writeIdentity = () =>
+    fs.writeFileSync(
+      link,
+      JSON.stringify({
+        root,
+        web: true,
+        ...(savedRoutes.length ? { routes: savedRoutes } : {}),
+      }),
+    );
+  writeIdentity();
   if (!fs.existsSync(base + "notes.json"))
     fs.writeFileSync(
       base + "notes.json",
@@ -331,11 +366,14 @@ export async function connect(repo, o, base) {
       return round;
     },
     addRoute(routePath) {
-      const normalized =
-        "/" +
-        String(routePath || "")
-          .replace(/^\/+/, "")
-          .split("#")[0];
+      let raw = String(routePath || "").trim();
+      if (/^https?:\/\//i.test(raw)) {
+        try {
+          const parsed = new URL(raw);
+          raw = parsed.pathname + parsed.search + parsed.hash;
+        } catch {}
+      }
+      const normalized = "/" + raw.replace(/^\/+/, "");
       let screen = round.screens.find((s) => s.name === normalized);
       if (!screen) {
         screen = {
@@ -350,6 +388,10 @@ export async function connect(repo, o, base) {
           variant: "web",
         };
         round.screens.push(screen);
+        if (!savedRoutes.includes(normalized)) {
+          savedRoutes.push(normalized);
+          writeIdentity();
+        }
       }
       return { round, screen };
     },

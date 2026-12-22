@@ -99,14 +99,22 @@ export async function connect(repo, o, base) {
   };
   fs.mkdirSync(base + "crops", { recursive: true });
   const link = base + "repo.json";
-  const identity = JSON.stringify({
+  const identity = {
     root,
     entry: o.entry || null,
     component: o.component || null,
-  });
-  if (fs.existsSync(link) && fs.readFileSync(link, "utf8") !== identity)
-    throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
-  fs.writeFileSync(link, identity);
+  };
+  if (fs.existsSync(link)) {
+    const prev = JSON.parse(fs.readFileSync(link, "utf8"));
+    if (
+      prev.root !== identity.root ||
+      (prev.entry || null) !== identity.entry ||
+      (prev.component || null) !== identity.component ||
+      prev.web
+    )
+      throw Error("Usa otra carpeta de trabajo para este repositorio o vista");
+  }
+  fs.writeFileSync(link, JSON.stringify(identity));
   if (!fs.existsSync(base + "notes.json"))
     fs.writeFileSync(
       base + "notes.json",

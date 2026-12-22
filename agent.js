@@ -178,9 +178,14 @@ function kill(child) {
 }
 
 function hasCommand(bin) {
-  if (fs.existsSync(bin)) return true;
+  const token = String(bin || "")
+    .trim()
+    .match(/^"([^"]+)"|^(\S+)/);
+  const exe = token ? token[1] || token[2] : "";
+  if (!exe) return false;
+  if (fs.existsSync(exe)) return true;
   try {
-    execFileSync(process.platform === "win32" ? "where" : "which", [bin], {
+    execFileSync(process.platform === "win32" ? "where" : "which", [exe], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 3000,
@@ -201,12 +206,8 @@ export function agent(root, folder) {
   const codexBin =
     process.env.BE_DESIGNER_CODEX || process.env.UI_REVIEW_CODEX || "codex";
   const available = {
-    claude:
-      Boolean(process.env.BE_DESIGNER_CLAUDE || process.env.UI_REVIEW_CLAUDE) ||
-      hasCommand(claudeBin),
-    codex:
-      Boolean(process.env.BE_DESIGNER_CODEX || process.env.UI_REVIEW_CODEX) ||
-      hasCommand(codexBin),
+    claude: hasCommand(claudeBin),
+    codex: hasCommand(codexBin),
   };
   const state = {
     running: false,
@@ -362,21 +363,39 @@ export function agent(root, folder) {
     },
     status() {
       if (!top) return null;
-      let diff = "";
+      const files = dirty(top);
+      let raw = "";
       try {
-        diff = git(top, ["diff", "HEAD", "--no-color"])
-          .toString("utf8")
-          .slice(0, 24000);
+        raw = git(top, ["diff", "HEAD", "--no-color"]).toString("utf8");
       } catch {
         try {
-          diff = git(top, ["diff", "--no-color"])
-            .toString("utf8")
-            .slice(0, 24000);
+          raw = git(top, ["diff", "--no-color"]).toString("utf8");
         } catch {}
       }
+      let untracked = [];
+      try {
+        untracked = git(top, [
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+          "-z",
+        ])
+          .toString("utf8")
+          .split("\0")
+          .filter(Boolean);
+      } catch {}
+      let diff =
+        raw.length > 24000
+          ? raw.slice(0, 24000) + "\n... (diff truncado a 24 KB)"
+          : raw;
+      if (untracked.length)
+        diff =
+          (diff ? diff + "\n\n" : "") +
+          "Archivos nuevos sin seguimiento:\n" +
+          untracked.map((f) => "+ " + f).join("\n");
       return {
         branch: git(top, ["branch", "--show-current"]).toString().trim(),
-        files: dirty(top),
+        files,
         diff,
       };
     },

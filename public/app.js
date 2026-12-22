@@ -4,6 +4,7 @@ import { poll } from "./agent.js";
 import {
   rounds,
   viewer,
+  dialog,
   $,
   node,
   button,
@@ -15,6 +16,8 @@ import { restore } from "./navigation.js";
 import { refresh, fit } from "./view.js";
 
 async function uploadFiles(files) {
+  if (dialog.open)
+    return toast("Guarda o cancela la nota abierta antes de subir capturas");
   const images = [...files].filter((f) => /^image\/(png|jpeg)$/.test(f.type));
   if (!images.length)
     return toast("Arrastra o selecciona im\u00e1genes PNG o JPG");

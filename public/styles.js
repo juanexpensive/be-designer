@@ -53,7 +53,19 @@ const isTransparent = (value) => {
 };
 const hex = (value) => {
   if (isTransparent(value)) return "#ffffff";
-  const m = String(value).match(/[\d.]+/g);
+  const str = String(value).trim();
+  if (/^#[0-9a-f]{6}$/i.test(str)) return str.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(str))
+    return (
+      "#" +
+      str
+        .slice(1)
+        .split("")
+        .map((c) => c + c)
+        .join("")
+        .toLowerCase()
+    );
+  const m = str.match(/[\d.]+/g);
   return m?.length >= 3
     ? "#" +
         m
@@ -106,13 +118,13 @@ function pick(index) {
 }
 function inspected(data) {
   if (!state.picked || data.index !== state.picked.index) return;
-  const formatted = Object.fromEntries(
-    Object.entries(data.style || {}).map(([k, v]) => [k, formatValue(k, v)]),
-  );
-  Object.assign(state.picked, data, {
-    style: { ...formatted },
-    original: { ...formatted },
-  });
+  const formatMap = (obj) =>
+    Object.fromEntries(
+      Object.entries(obj || {}).map(([k, v]) => [k, formatValue(k, v)]),
+    );
+  const style = formatMap(data.style);
+  const original = formatMap(data.original || data.style);
+  Object.assign(state.picked, data, { style, original });
   const fields = $("fields");
   fields.replaceChildren();
   for (const [key, label] of Object.entries(names)) {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -158,38 +158,38 @@
       Be Designer
     </header>
     <main>
-      <h1>Abre tu tablero local</h1>
+      <h1>Open your local board</h1>
       <p>
-        Revisa una vista en vivo o capturas locales, se&ntilde;ala cualquier
-        elemento y deja notas junto a su l&iacute;nea de c&oacute;digo. Todo se
-        queda en tu equipo.
+        Review a live view, point at an element, and leave a note next to its
+        source line. Your screenshots and notes stay on this machine.
       </p>
       <nav>
         <a href="http://127.0.0.1:4178/" rel="noreferrer"
-          >Abrir vistas en vivo &rarr;</a
+          >Open live views &rarr;</a
         >
-        <a href="http://127.0.0.1:4177/" rel="noreferrer">Revisar capturas</a>
+        <a href="http://127.0.0.1:4177/" rel="noreferrer">Review captures</a>
       </nav>
-      <details open>
-        <summary>&iquest;No se abre el tablero?</summary>
+      <details>
+        <summary>Board not opening?</summary>
         <p>
-          Arranca primero el servidor local en tu equipo (el comando abre
-          autom&aacute;ticamente el tablero en el puerto que imprima):
+          Start the server on this computer first. Live views also include any
+          capture rounds stored in the same review folder.
         </p>
-        <strong>Studio (autodetecta web o React Native)</strong>
-        <code>be-designer studio "ruta/al/proyecto" --port 4178</code>
-        <strong>Vista en vivo React / React Native</strong>
+        <strong>Studio (auto-detect)</strong>
+        <code>be-designer studio "path/to/repo" --port 4178</code>
+        <strong>Live React / React Native view</strong>
         <code
-          >be-designer live "ruta/al/proyecto" --entry src/Preview.tsx --port
+          >be-designer live "path/to/repo" --entry src/Preview.tsx --port
           4178</code
         >
-        <strong>Capturas (o arrastrar PNG/JPG al tablero)</strong>
+        <p>Omit <kbd>--entry</kbd> only when using a built-in adapter.</p>
+        <strong>Captures</strong>
         <code>be-designer open --port 4177</code>
       </details>
     </main>
     <footer>
       <a href="https://github.com/juanexpensive/be-designer#readme"
-        >Gu&iacute;a de instalaci&oacute;n y uso</a
+        >Installation and usage guide</a
       >
     </footer>
   </body>

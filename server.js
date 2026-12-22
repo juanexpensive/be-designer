@@ -469,61 +469,65 @@ export async function start(cmd, o, dir, rounds, config, live) {
             .replace(/[\u0300-\u036f]/g, "")
             .replace(/[^a-zA-Z0-9_-]+/g, "-")
             .slice(0, 90) || "captura";
-        const id =
-          roundId && /^[a-zA-Z0-9_-]+$/.test(roundId)
-            ? roundId
-            : rounds()[0]?.id || "capturas";
-        const base = dir + id + "/";
-        const file = base + "round.json";
-        fs.mkdirSync(base + "screens", { recursive: true });
-        fs.mkdirSync(base + "crops", { recursive: true });
-        const existingRound = fs.existsSync(file)
-          ? read(file)
-          : {
-              version: 1,
-              id,
-              date: new Date().toISOString(),
-              description: "Capturas",
-              previous: rounds()[0]?.id || null,
-              screens: [],
-            };
-        const screenName = String(name || "Captura").replace(/\.[^.]+$/, "");
-        let part = 1;
-        let key = [slug(screenName), "original", "01"].join("__");
-        while (existingRound.screens.some((s) => s.key === key)) {
-          part++;
-          key = [
-            slug(screenName),
-            "original",
-            String(part).padStart(2, "0"),
-          ].join("__");
-        }
-        const { width, height } = await sharp(buf)
-          .rotate()
-          .png()
-          .toFile(base + "screens/" + key + ".png");
-        existingRound.screens.push({
-          key,
-          name: screenName,
-          variant: "original",
-          part,
-          width,
-          height,
+        const task = queue.then(async () => {
+          const id =
+            roundId && /^[a-zA-Z0-9_-]+$/.test(roundId)
+              ? roundId
+              : rounds()[0]?.id || "capturas";
+          const base = dir + id + "/";
+          const file = base + "round.json";
+          fs.mkdirSync(base + "screens", { recursive: true });
+          fs.mkdirSync(base + "crops", { recursive: true });
+          const existingRound = fs.existsSync(file)
+            ? read(file)
+            : {
+                version: 1,
+                id,
+                date: new Date().toISOString(),
+                description: "Capturas",
+                previous: rounds()[0]?.id || null,
+                screens: [],
+              };
+          const screenName = String(name || "Captura").replace(/\.[^.]+$/, "");
+          let part = 1;
+          let key = [slug(screenName), "original", "01"].join("__");
+          while (existingRound.screens.some((s) => s.key === key)) {
+            part++;
+            key = [
+              slug(screenName),
+              "original",
+              String(part).padStart(2, "0"),
+            ].join("__");
+          }
+          const { width, height } = await sharp(buf)
+            .rotate()
+            .png()
+            .toFile(base + "screens/" + key + ".png");
+          existingRound.screens.push({
+            key,
+            name: screenName,
+            variant: "original",
+            part,
+            width,
+            height,
+          });
+          if (!fs.existsSync(base + "notes.json"))
+            await atomic(
+              base + "notes.json",
+              JSON.stringify({ version: 1, next: 1, notes: [] }, null, 2),
+            );
+          if (!fs.existsSync(base + "notes.md"))
+            await atomic(
+              base + "notes.md",
+              "# " + existingRound.description + "\n\nSin notas.\n",
+            );
+          await atomic(file, JSON.stringify(existingRound, null, 2));
+          const allRounds = rounds();
+          if (live) allRounds.unshift(live.round);
+          return { rounds: allRounds, roundId: id, key };
         });
-        if (!fs.existsSync(base + "notes.json"))
-          await atomic(
-            base + "notes.json",
-            JSON.stringify({ version: 1, next: 1, notes: [] }, null, 2),
-          );
-        if (!fs.existsSync(base + "notes.md"))
-          await atomic(
-            base + "notes.md",
-            "# " + existingRound.description + "\n\nSin notas.\n",
-          );
-        await atomic(file, JSON.stringify(existingRound, null, 2));
-        const allRounds = rounds();
-        if (live) allRounds.unshift(live.round);
-        return json({ rounds: allRounds, roundId: id, key });
+        queue = task.catch(() => {});
+        return json(await task);
       }
       if (p === "/quick" && post) {
         const { index, text } = await body();

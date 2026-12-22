@@ -20,7 +20,7 @@ Uso:
 Opciones:
   -h, --help       Muestra esta ayuda
   -v, --version    Muestra la version instalada
-  --overwrite      Reemplaza capturas existentes con el mismo nombre
+  --overwrite      Reemplaza capturas existentes en la misma --round
 
 Ejemplos:
   be-designer studio .

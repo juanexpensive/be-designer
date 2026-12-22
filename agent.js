@@ -230,13 +230,14 @@ export function agent(root, folder) {
       stopped = true;
       if (child) kill(child);
     },
-    start(name, request, done) {
+    start(name, request, done, validate) {
       if (!Object.hasOwn(commands, name)) throw Error("Agente no valido");
       if (!String(request || "").trim()) throw Error("Falta la peticion");
       if (state.running) {
-        queue.push({ id: ++serial, name, request, done });
+        queue.push({ id: ++serial, name, request, done, validate });
         return;
       }
+      validate?.();
       stopped = false;
       const start = state.events.length;
       if (name !== state.agent) state.session = null;
@@ -288,7 +289,7 @@ export function agent(root, folder) {
         while (queue.length && !state.running) {
           const next = queue.shift();
           try {
-            this.start(next.name, next.request, next.done);
+            this.start(next.name, next.request, next.done, next.validate);
           } catch (e) {
             push("error", e.message);
           }
@@ -372,8 +373,10 @@ export function agent(root, folder) {
         if (before === null) fs.rmSync(full, { force: true });
         else fs.writeFileSync(full, before);
       }
-      for (const [key, value] of history)
-        if (value === snapshot) history.delete(key);
+      snapshot.files = snapshot.files.filter((f) => kept.includes(f.file));
+      if (!snapshot.files.length)
+        for (const [key, value] of history)
+          if (value === snapshot) history.delete(key);
       state.undo = Array.from(history.values()).at(-1) || null;
       push(
         "undo",

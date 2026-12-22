@@ -102,15 +102,38 @@ function reaim(delta) {
 }
 function close() {
   stopVoice();
+  if (dialog.contains(document.activeElement)) document.activeElement.blur();
   dialog.close();
   anchor();
+}
+const drafts = [];
+function keep(lost, message) {
+  drafts.push(lost);
+  toast(message, { label: "Recuperar", run: () => recover(lost) });
+}
+export function recover(
+  lost = drafts.findLast(
+    (d) => d.r === state.round && d.n.key === state.screen.key,
+  ),
+) {
+  if (!lost || lost.r !== state.round || lost.n.key !== state.screen.key)
+    return toast("Vuelve a la vista del borrador para recuperarlo");
+  if (dialog.open) return toast("Termina primero la nota abierta");
+  if (!drafts.includes(lost)) return;
+  drafts.splice(drafts.indexOf(lost), 1);
+  $("toast").hidden = true;
+  compose(lost);
+}
+export function hasDraft() {
+  return drafts.some(
+    (d) => d.r === state.round && d.n.key === state.screen.key,
+  );
 }
 function cancel() {
   const lost = { ...state.draft, text: $("text").value };
   const changed = lost.text.trim() && lost.text !== (lost.n.text || "");
   close();
-  if (changed)
-    toast("Nota sin guardar", { label: "Recuperar", run: () => compose(lost) });
+  if (changed) keep(lost, "Nota sin guardar");
 }
 $("cancel").onclick = cancel;
 function commitDraft(then) {
@@ -123,11 +146,7 @@ function commitDraft(then) {
     (result) => then?.(r, result.id),
     () => {
       const reopen = () => compose(kept);
-      if (dialog.open)
-        toast("No se pudo guardar una nota", {
-          label: "Recuperar",
-          run: reopen,
-        });
+      if (dialog.open) keep(kept, "No se pudo guardar una nota");
       else {
         reopen();
         $("issue").textContent = "No se pudo guardar. Revisa el servidor.";

@@ -141,6 +141,7 @@ export async function connect(repo, o, base) {
     pending;
   async function compile() {
     const failures = new Map();
+    const watched = new Set();
     const make = (selected) =>
       build({
         absWorkingDir: root,
@@ -166,6 +167,28 @@ export async function connect(repo, o, base) {
           {
             name: "local-views",
             setup(b) {
+              b.onLoad(
+                { filter: /.*/, namespace: "file" },
+                ({ path: file }) => {
+                  if (
+                    file.startsWith(root + path.sep) &&
+                    !file.includes("node_modules")
+                  )
+                    watched.add(file);
+                },
+              );
+              b.onResolve({ filter: /^\./ }, ({ resolveDir, path: spec }) => {
+                if (
+                  resolveDir.startsWith(root) &&
+                  !resolveDir.includes("node_modules")
+                ) {
+                  let dir = path.dirname(path.resolve(resolveDir, spec));
+                  while (dir.startsWith(root + path.sep) && !fs.existsSync(dir))
+                    dir = path.dirname(dir);
+                  if (dir === root || dir.startsWith(root + path.sep))
+                    watched.add(dir);
+                }
+              });
               b.onResolve({ filter: /^review-views$/ }, () => ({
                 path: "views",
                 namespace: "local",
@@ -247,6 +270,9 @@ export async function connect(repo, o, base) {
     inputs = [
       ...new Set([
         ...Object.keys(result.metafile.inputs),
+        ...(failures.size
+          ? [...watched].map((f) => path.relative(root, f))
+          : []),
         ...views.map((v) => v.file),
       ]),
     ]

@@ -260,7 +260,7 @@ export async function start(cmd, o, dir, rounds, config, live) {
   for (const r of [...rounds(), ...(live ? [live.round] : [])])
     if (fs.existsSync(baseOf(r) + "notes.json"))
       for (const n of read(baseOf(r) + "notes.json").notes)
-        if (!n.crop && !n.crop_error) queueCrop(r, n.id);
+        if (!n.crop && !n.crop_error) queueCrop(r, n.id, null);
   const worker = agent(live?.root || o.repo || process.cwd(), folder);
   const instance = crypto.randomUUID();
   const server = http.createServer(async (req, res) => {
@@ -355,32 +355,56 @@ export async function start(cmd, o, dir, rounds, config, live) {
                       !n.agent_reply,
                   )
                 : [];
-            worker.start(action.agent, action.prompt, async (text) => {
-              for (const target of targets) {
-                const n = read(baseOf(r) + "notes.json").notes.find(
-                  (n) => n.id === target.id,
-                );
+            worker.start(
+              action.agent,
+              action.prompt,
+              async (text) => {
+                for (const target of targets) {
+                  const n = read(baseOf(r) + "notes.json").notes.find(
+                    (n) => n.id === target.id,
+                  );
+                  if (
+                    n &&
+                    n.text === target.text &&
+                    n.status === "No resuelta" &&
+                    !n.agent_reply
+                  )
+                    await change(r, {
+                      kind: replyKind,
+                      id: n.id,
+                      text:
+                        text
+                          .split("\n")
+                          .find((line) => line.startsWith("#" + n.id + ":"))
+                          ?.split(":")
+                          .slice(1)
+                          .join(":")
+                          .trim() || text,
+                      expected: target.text,
+                    });
+                }
+              },
+              () => {
+                if (!action.ids?.length) return;
+                const current = r ? read(baseOf(r) + "notes.json").notes : [];
                 if (
-                  n &&
-                  n.text === target.text &&
-                  n.status === "No resuelta" &&
-                  !n.agent_reply
+                  targets.length !== action.ids.length ||
+                  targets.some(
+                    (t) =>
+                      !current.some(
+                        (n) =>
+                          n.id === t.id &&
+                          n.text === t.text &&
+                          n.status === "No resuelta" &&
+                          !n.agent_reply,
+                      ),
+                  )
                 )
-                  await change(r, {
-                    kind: replyKind,
-                    id: n.id,
-                    text:
-                      text
-                        .split("\n")
-                        .find((line) => line.startsWith("#" + n.id + ":"))
-                        ?.split(":")
-                        .slice(1)
-                        .join(":")
-                        .trim() || text,
-                    expected: target.text,
-                  });
-              }
-            });
+                  throw Error(
+                    "Peticion cancelada porque las notas han cambiado. Revisa y vuelve a aplicar.",
+                  );
+              },
+            );
           } else if (action.kind === "drop") worker.drop(action.id);
           else if (action.kind === "stop") worker.stop();
           else if (action.kind === "undo") worker.undo(action.id);
@@ -456,7 +480,11 @@ export async function start(cmd, o, dir, rounds, config, live) {
         const action = await body();
         const result = await change(r, action);
         if (["add", "recrop", "restore"].includes(action.kind))
-          queueCrop(r, action.id, action.html);
+          queueCrop(
+            r,
+            action.id,
+            action.kind === "restore" ? null : action.html,
+          );
         return json(result);
       }
       if (p === "/md") {

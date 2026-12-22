@@ -180,7 +180,7 @@ test(
       await build({
         stdin: {
           contents:
-            'import {createRoot} from "react-dom/client";\nfunction Card(){return <main><h1>Pedidos</h1><button id="enviar">Enviar pedido</button></main>}\ncreateRoot(document.getElementById("root")).render(<Card/>);',
+            'import {createRoot} from "react-dom/client";\nfunction Card(){return <main><h1>Pedidos</h1><button id="enviar">Enviar pedido</button><img src="/red.svg" alt="Rojo"/></main>}\ncreateRoot(document.getElementById("root")).render(<Card/>);',
           loader: "jsx",
           resolveDir: process.cwd(),
           sourcefile: "app.jsx",
@@ -193,6 +193,12 @@ test(
       })
     ).outputFiles[0].text;
     const app = http.createServer((req, res) => {
+      if (req.url === "/red.svg") {
+        res.setHeader("Content-Type", "image/svg+xml");
+        return res.end(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><rect width="50" height="50" fill="red"/></svg>',
+        );
+      }
       if (req.url === "/app.js") {
         res.writeHead(200, { "Content-Type": "text/javascript" });
         return res.end(bundle);
@@ -268,6 +274,31 @@ test(
       await send.evaluate((el) => getComputedStyle(el).backgroundColor),
       "rgb(200, 0, 0)",
     );
+    await p.click('#tools [data-tool="element"]');
+    await p.click("#tab-notes");
+    const rect = await frame.getByAltText("Rojo").boundingBox();
+    await p.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await p.fill("#text", "Imagen");
+    await p.keyboard.press("Enter");
+    await p.waitForSelector('article[data-id="2"]');
+    const saved = await (
+      await p.request.get(origin + "/notes?r=@live&wait=1")
+    ).json();
+    assert.equal(saved.notes[1].sample.toLowerCase(), "#ff0000");
+    const restart = cwd + "/restart";
+    const base = restart + "/.be-designer/live/";
+    fs.mkdirSync(base, { recursive: true });
+    delete saved.notes[1].crop;
+    fs.writeFileSync(base + "notes.json", JSON.stringify(saved));
+    const resumed = await server(
+      t,
+      ["web", restart, "--url", url, "--width", "600", "--height", "500"],
+      restart,
+    );
+    const result = await (
+      await p.request.get(resumed + "/notes?r=@live&wait=1")
+    ).json();
+    assert.match(result.notes[1].crop_error, /copiar la vista/);
     await p.screenshot({ path: cwd + "/web.png" });
     assert.deepEqual(errors, []);
   },
@@ -294,7 +325,7 @@ test("una pantalla rota deja anotar las demas", async (t) => {
   );
   put(
     "mobile/src/screens/BrokenScreen.tsx",
-    'import {missing} from "react-native";export function BrokenScreen(){return missing()}',
+    'import {missing} from "./missing";export function BrokenScreen(){return missing()}',
   );
   const origin = await server(t, ["live", cwd], cwd);
   const { p } = await browse(t, origin);
@@ -302,8 +333,13 @@ test("una pantalla rota deja anotar las demas", async (t) => {
   await p.locator("nav button").nth(4).click();
   await p.waitForSelector('#notice:has-text("missing")');
   assert.match(await p.innerText("#notice"), /BrokenScreen/);
+  put(
+    "mobile/src/screens/missing.tsx",
+    "export function missing(){return <div>Reparada</div>}",
+  );
+  await p.frameLocator("iframe").getByText("Reparada").waitFor();
   await p.locator("nav button").first().click();
-  await p.waitForSelector("#layers button");
+  await p.waitForSelector('#layers button:has-text("Disponible")');
   await p.keyboard.press("ArrowDown");
   await p.keyboard.press("1");
   await p.waitForSelector("article .location");
@@ -353,6 +389,10 @@ test("cola, parada y deshacer por ejecucion conservan ediciones posteriores", as
   const result = await run("undo", null, second);
   assert.match(result.events.at(-1).text, /dos.txt/);
   assert.equal(fs.readFileSync(cwd + "/dos.txt", "utf8"), "manual");
+  assert.ok(result.history.includes(second));
+  fs.writeFileSync(cwd + "/dos.txt", "cambio");
+  await run("undo", null, second);
+  assert.equal(fs.existsSync(cwd + "/dos.txt"), false);
   await run("start", "cuatro");
   await run("start", "cinco");
   assert.deepEqual((await run("stop")).queue, []);

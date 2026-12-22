@@ -128,6 +128,9 @@ test("escribir una nota: Enter guarda sin recargar la vista", async (t) => {
   await p.keyboard.press("Escape");
   await p.waitForSelector("#note", { state: "hidden" });
   await p.click("#toast button");
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Control+Shift+Z");
+  await p.waitForSelector("#note[open]");
   assert.equal(await p.inputValue("#text"), "Casi la pierdo");
   await p.keyboard.press("Alt+3");
   assert.equal(await p.inputValue("#text"), "Casi la pierdo, m\u00e1s espacio");
@@ -456,4 +459,34 @@ test("anotar dos filas de 20px y pulsar ambos pines", async (t) => {
       .click();
     await p.waitForSelector('article.active[data-id="' + id + '"]');
   }
+});
+
+test("la cola descarta notas editadas antes de ejecutar", async (t) => {
+  const b = await board(t);
+  await b.click("Uno");
+  await b.p.fill("#text", "rojo");
+  await b.p.keyboard.press("Enter");
+  await b.texts("rojo");
+  const post = async (path, data) => {
+    const res = await b.p.request.post(b.origin + path, {
+      headers: { origin: b.origin },
+      data,
+    });
+    assert.equal(res.status(), 200);
+    return res.json();
+  };
+  await post("/agent", { kind: "start", agent: "claude", prompt: "espera" });
+  await post("/agent", {
+    kind: "start",
+    agent: "claude",
+    prompt: "rojo",
+    round: "@live",
+    ids: [1],
+  });
+  await post("/notes?r=@live", { kind: "edit", id: 1, text: "azul" });
+  await b.p.waitForSelector(".event.error:has-text('notas han cambiado')", {
+    state: "attached",
+    timeout: 12000,
+  });
+  assert.doesNotMatch(fs.readFileSync(b.cwd + "/agent.log", "utf8"), /rojo/);
 });

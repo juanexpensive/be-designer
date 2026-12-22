@@ -9,6 +9,8 @@ import {
   remove,
   move,
   cancel,
+  recover,
+  hasDraft,
 } from "./editor.js";
 import { apply, applyAll, act, commit } from "./agent.js";
 import { tab } from "./styles.js";
@@ -24,6 +26,13 @@ const chosen = (fn) => () => {
 const some = () => !!current();
 const live = () => !!state.round?.live;
 const commands = [
+  {
+    group: "Anotar",
+    title: "Recuperar borrador",
+    keys: ["Ctrl+Shift+Z"],
+    when: hasDraft,
+    run: () => recover(),
+  },
   {
     group: "Repasar notas",
     title: "Solo notas para revisar",

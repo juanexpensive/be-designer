@@ -208,11 +208,26 @@ export function bridge({ root, info, origin = "*", limit = 4000 }) {
         if (el instanceof HTMLOptionElement)
           clone.toggleAttribute("selected", el.selected);
         if (el instanceof HTMLTextAreaElement) clone.textContent = el.value;
-        if (el instanceof HTMLImageElement && el.currentSrc.startsWith("data:"))
-          clone.src = el.currentSrc;
+        if (el instanceof HTMLImageElement && el.currentSrc) {
+          clone.removeAttribute("srcset");
+          if (el.currentSrc.startsWith("data:")) clone.src = el.currentSrc;
+          else if (el.naturalWidth && el.naturalHeight) {
+            try {
+              const canvas = document.createElement("canvas");
+              canvas.width = el.naturalWidth;
+              canvas.height = el.naturalHeight;
+              canvas
+                .getContext("2d")
+                .drawImage(el, 0, 0, canvas.width, canvas.height);
+              clone.src = canvas.toDataURL();
+            } catch {}
+          }
+        }
       });
       copy
-        .querySelectorAll("script,iframe,object,embed,link,meta,base,style")
+        .querySelectorAll(
+          "script,iframe,object,embed,link,meta,base,style,picture source",
+        )
         .forEach((el) => el.remove());
       const style = document.createElement("style");
       style.textContent = Array.from(document.styleSheets, (s) => {
